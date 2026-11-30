@@ -33,7 +33,7 @@ def normalize_query(value: str) -> str:
     return re.sub(r"\s+", "", value or "").lower().replace("(주)", "").replace("㈜", "")
 
 
-def http_json(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None):
+def http_json(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None, timeout: int = TIMEOUT):
     request_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "application/json,text/plain,*/*",
@@ -42,7 +42,7 @@ def http_json(url: str, *, method: str = "GET", data: bytes | None = None, heade
     if headers:
         request_headers.update(headers)
     request = Request(url, data=data, headers=request_headers, method=method)
-    with urlopen(request, timeout=TIMEOUT) as response:
+    with urlopen(request, timeout=timeout) as response:
         raw = response.read().decode("utf-8", errors="replace")
     return json.loads(raw)
 
@@ -182,81 +182,39 @@ def pyony_etf_close(code: str, name: str):
     }
 
 
-def recent_krx_dates(days: int = 12):
-    now = datetime.now()
-    dates = []
-    for offset in range(days):
-        date = now - timedelta(days=offset)
-        if date.weekday() < 5:
-            dates.append(date.strftime("%Y%m%d"))
-    return dates
-
-
-def find_price(value):
-    candidates = []
-
-    def walk(node):
-        if isinstance(node, list):
-            for item in node:
-                walk(item)
-        elif isinstance(node, dict):
-            text = " ".join(str(v) for v in node.values())
-            if "04020000" in text or "금" in text or "Gold" in text:
-                candidates.append(node)
-            for item in node.values():
-                walk(item)
-
-    walk(value)
-    keys = ("TDD_CLSPRC", "CLSPRC", "CLOSE_PRC", "END_PRC", "PRICE", "trdPrc", "close")
-    for row in candidates:
-        for key in keys:
-            if key in row:
-                parsed = float(str(row[key]).replace(",", "").strip() or 0)
-                if parsed > 0:
-                    return round(parsed)
-    return 0
-
-
 def krx_gold_close():
-    endpoint = "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd"
-    blds = (
-        "dbms/MDC/STAT/standard/MDCSTAT22801",
-        "dbms/MDC/STAT/standard/MDCSTAT22901",
-        "dbms/MDC/STAT/standard/MDCSTAT23001",
+    sources = (
+        ("https://api.stock.naver.com/marketindex/metals/M04020000/prices?page=1&pageSize=3", "naver-krx-gold"),
+        ("https://m.stock.naver.com/front-api/marketIndex/prices?category=metals&reutersCode=M04020000&page=1&pageSize=10", "naver-mobile-krx-gold"),
     )
+    today = datetime.now(timezone(timedelta(hours=9))).date()
     errors = []
-    for trd_dd in recent_krx_dates():
-        for bld in blds:
-            params = {
-                "bld": bld,
-                "locale": "ko_KR",
-                "mktId": "GLD",
-                "trdDd": trd_dd,
-                "isuCd": "04020000",
-                "isuCd2": "04020000",
-                "share": "1",
-                "money": "1",
-            }
-            try:
-                data = http_json(
-                    endpoint,
-                    method="POST",
-                    data=urlencode(params).encode("utf-8"),
-                    headers={
-                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                        "Referer": "https://data.krx.co.kr/",
-                    },
-                )
-                price = find_price(data)
-                if price:
-                    return {"symbol": "04020000", "price": price, "date": trd_dd, "source": "krx-gold"}
-            except Exception as exc:  # noqa: BLE001
-                errors.append(str(exc))
-    try:
-        return goldnow_krx_close()
-    except Exception as exc:  # noqa: BLE001
-        errors.append(str(exc))
-    raise ValueError(errors[-1] if errors else "KRX gold price not found")
+    for url, source in sources:
+        try:
+            payload = http_json(url, headers={"Referer": "https://m.stock.naver.com/marketindex/metals/M04020000"}, timeout=4)
+            rows = payload if isinstance(payload, list) else payload.get("result") if isinstance(payload, dict) and payload.get("isSuccess") else None
+            quotes = []
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict):
+                    continue
+                date_text = str(row.get("localTradedAt", ""))[:10]
+                price_text = str(row.get("closePrice", "")).replace(",", "").strip()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_text) or not re.fullmatch(r"[0-9]+", price_text):
+                    continue
+                try:
+                    trade_date = datetime.strptime(date_text, "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                price = int(price_text)
+                if price > 0 and 0 <= (today - trade_date).days <= 10:
+                    quotes.append((trade_date, price))
+            if quotes:
+                trade_date, price = max(quotes)
+                return {"symbol": "04020000", "price": price, "date": trade_date.isoformat(), "source": source}
+            errors.append(f"{source}: no recent valid close")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{source}: {exc}")
+    raise ValueError("KRX gold close unavailable: " + "; ".join(errors))
 
 
 def http_text(url: str):
@@ -269,20 +227,6 @@ def http_text(url: str):
     )
     with urlopen(request, timeout=TIMEOUT) as response:
         return response.read().decode("utf-8", errors="replace")
-
-
-def goldnow_krx_close():
-    html = http_text("https://goldnow.infovista.kr/gold/krx")
-    price_match = re.search(r"([\d,]+)\s*원/g", html)
-    date_match = re.search(r"업데이트:\s*([\d-]+\s*[\d:]+)", html)
-    if not price_match:
-        raise ValueError("fallback KRX gold page price not found")
-    return {
-        "symbol": "KRX-GOLD-1G",
-        "price": int(price_match.group(1).replace(",", "")),
-        "date": date_match.group(1).strip() if date_match else "",
-        "source": "goldnow-krx-page",
-    }
 
 
 class Handler(BaseHTTPRequestHandler):

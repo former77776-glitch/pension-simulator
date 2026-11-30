@@ -789,76 +789,12 @@
       throw new Error(`${symbol} 유효한 종가 없음`);
     }
 
-    function recentKoreanDates(days = 10) {
-      const dates = [];
-      const now = new Date();
-      for (let i = 0; i < days; i += 1) {
-        const date = new Date(now);
-        date.setDate(now.getDate() - i);
-        const day = date.getDay();
-        if (day === 0 || day === 6) continue;
-        dates.push(`${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`);
-      }
-      return dates;
-    }
-
-    function findGoldCloseInJson(data) {
-      const rows = [];
-      const walk = (value) => {
-        if (Array.isArray(value)) value.forEach(walk);
-        else if (value && typeof value === "object") {
-          if (Object.values(value).some((v) => String(v).includes("금") || String(v).includes("Gold") || String(v).includes("04020000"))) rows.push(value);
-          Object.values(value).forEach(walk);
-        }
-      };
-      walk(data);
-      for (const row of rows) {
-        const priceValue = row.TDD_CLSPRC || row.CLSPRC || row.CLOSE_PRC || row.END_PRC || row.PRICE || row.trdPrc || row.close;
-        const parsed = toNumber(priceValue);
-        if (parsed > 0) return parsed;
-      }
-      return 0;
-    }
-
     async function fetchKrxGoldClose(signal) {
-      try {
-        const data = await fetchPriceApi("/api/gold", signal);
-        if (Number.isFinite(data.price)) return { price: data.price, date: data.date, source: `가격 API/${data.source || "gold"}` };
-      } catch (_error) {
-        if (signal?.aborted) throw _error;
-        // 가격 API가 없으면 브라우저 직접 호출 경로로 이어간다.
+      const data = await fetchPriceApi("/api/gold", signal);
+      if (!Number.isFinite(data.price) || data.price <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(data.date || "")) {
+        throw new Error("유효한 KRX 금 종가가 없습니다.");
       }
-
-      const endpoint = "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd";
-      const blds = [
-        "dbms/MDC/STAT/standard/MDCSTAT22801",
-        "dbms/MDC/STAT/standard/MDCSTAT22901",
-        "dbms/MDC/STAT/standard/MDCSTAT23001"
-      ];
-      const errors = [];
-      for (const trdDd of recentKoreanDates()) {
-        for (const bld of blds) {
-          const params = new URLSearchParams({
-            bld,
-            locale: "ko_KR",
-            mktId: "GLD",
-            trdDd,
-            isuCd: "04020000",
-            isuCd2: "04020000",
-            share: "1",
-            money: "1"
-          });
-          try {
-            const { data, source } = await fetchJsonWithFallback(`${endpoint}?${params}`, signal);
-            const price = findGoldCloseInJson(data);
-            if (price > 0) return { price, date: trdDd, source: `KRX/${source}` };
-          } catch (error) {
-            if (signal?.aborted) throw error;
-            errors.push(error.message);
-          }
-        }
-      }
-      throw new Error(errors.at(-1) || "KRX 금 가격을 찾지 못했습니다.");
+      return { price: data.price, date: data.date, source: `가격 API/${data.source || "gold"}` };
     }
 
     async function updateGoldPrice() {
@@ -869,7 +805,7 @@
       }
       if (status) status.textContent = "KRX 금 가격 업데이트 중...";
       try {
-        const quote = await fetchKrxGoldClose();
+        const quote = await withPriceDeadline(fetchKrxGoldClose);
         const kindInput = document.getElementById("goldAssetKind");
         const priceInput = document.getElementById("goldPrice");
         if (kindInput) kindInput.value = "금";
