@@ -1,26 +1,31 @@
     const RETIREMENT_PLAN_STORAGE_KEY = "pensionRetirementPlan";
     const RETIREMENT_PLAN_DEFAULT_VERSION_STORAGE_KEY = "pensionRetirementPlanDefaultVersion";
-    const RETIREMENT_PLAN_DEFAULT_VERSION = 2;
-    const RETIREMENT_PLAN_DEFAULTS = Object.freeze({ monthlyTarget: 10000000, jepiWeight: 50 });
-    const RETIREMENT_TAX_RATE = 0.154;
-    const RETIREMENT_JEPI_YIELD = 0.075;
+    const RETIREMENT_PLAN_DEFAULT_VERSION = 3;
+    const RETIREMENT_PLAN_DEFAULTS = Object.freeze({ monthlyTarget: 10000000, bondWeight: 50, stockGrowth: 5, inflation: 2, distributionTax: 15.4 });
+    const RETIREMENT_SGOV_YIELD = 0.0394;
     const RETIREMENT_SP500_YIELD = 0.011;
-
+    const RETIREMENT_STRESS_GROWTH = -0.25;
+    const RETIREMENT_YEARS = 30;
+    const retirementInputs = {
+      monthlyTarget: "retirementMonthlyTarget", bondWeight: "retirementBondWeight",
+      stockGrowth: "retirementStockGrowth", inflation: "retirementInflation", distributionTax: "retirementDistributionTax"
+    };
+    const retirementLimits = { monthlyTarget: [1, 1000000000000], bondWeight: [0, 100], stockGrowth: [-50, 30], inflation: [0, 20], distributionTax: [0, 60] };
     let retirementPlanState = { ...RETIREMENT_PLAN_DEFAULTS };
     let retirementTargetChartInstance = null;
 
     function normalizeRetirementPlan(value = {}) {
-      const monthlyTarget = Number(value?.monthlyTarget);
-      const jepiWeight = Number(value?.jepiWeight);
-      return {
-        monthlyTarget: Number.isFinite(monthlyTarget) && monthlyTarget > 0 ? Math.round(monthlyTarget) : RETIREMENT_PLAN_DEFAULTS.monthlyTarget,
-        jepiWeight: Number.isFinite(jepiWeight) ? Math.min(100, Math.max(0, Math.round(jepiWeight))) : RETIREMENT_PLAN_DEFAULTS.jepiWeight
-      };
+      return Object.fromEntries(Object.entries(RETIREMENT_PLAN_DEFAULTS).map(([key, fallback]) => {
+        const raw = key === "bondWeight" ? (value?.bondWeight ?? value?.jepiWeight) : value?.[key];
+        const number = raw == null || String(raw).trim() === "" ? NaN : Number(raw);
+        const [min, max] = retirementLimits[key];
+        return [key, Number.isFinite(number) && number >= min ? Math.min(max, number) : fallback];
+      }));
     }
 
     function resolveRetirementPlanDefaults(value, version = RETIREMENT_PLAN_DEFAULT_VERSION) {
       const clean = normalizeRetirementPlan(value);
-      if (Number(version || 0) < RETIREMENT_PLAN_DEFAULT_VERSION && Number(value?.jepiWeight) === 60) clean.jepiWeight = 50;
+      if (Number(version || 0) < 2 && value?.bondWeight == null && Number(value?.jepiWeight) === 60) clean.bondWeight = 50;
       return clean;
     }
 
@@ -29,107 +34,124 @@
       return ["현금", "주식", "금"].reduce((sum, key) => sum + Math.max(0, Number(totals[key]) || 0), 0);
     }
 
-    function calculateRetirementPlan(state = retirementPlanState) {
+    function retirementYear(balance, target, bondWeight, stockGrowth, tax) {
+      const bonds = balance * bondWeight;
+      const stock = balance - bonds;
+      const dividends = stock * RETIREMENT_SP500_YIELD * (1 - tax);
+      const interest = bonds * RETIREMENT_SGOV_YIELD * (1 - tax);
+      const distributions = dividends + interest;
+      const stockGain = stock * stockGrowth;
+      const saleNeeded = Math.max(0, target - distributions);
+      const stockSale = Math.min(saleNeeded, Math.max(0, stock + stockGain));
+      return { dividends, interest, stockSale, saleNeeded, stockGain, distributions,
+        spendingGap: Math.max(0, saleNeeded - stockSale),
+        ending: Math.max(0, balance + stockGain + distributions - Math.min(distributions, target) - stockSale) };
+    }
+
+    function calculateRetirementPlan(state = retirementPlanState, currentAssets = retirementInvestableAssets()) {
       const clean = normalizeRetirementPlan(state);
-      const jepiWeight = clean.jepiWeight / 100;
-      const sp500Weight = 1 - jepiWeight;
-      const annualNetTarget = clean.monthlyTarget * 12;
-      const annualGrossTarget = annualNetTarget / (1 - RETIREMENT_TAX_RATE);
-      const weightedYield = (jepiWeight * RETIREMENT_JEPI_YIELD) + (sp500Weight * RETIREMENT_SP500_YIELD);
-      const requiredAssets = weightedYield > 0 ? annualGrossTarget / weightedYield : 0;
-      const currentAssets = retirementInvestableAssets();
-      const additionalAssets = Math.max(requiredAssets - currentAssets, 0);
-      const progress = requiredAssets > 0 ? (currentAssets / requiredAssets) * 100 : 0;
-      return { ...clean, sp500Weight: 100 - clean.jepiWeight, annualNetTarget, annualGrossTarget, weightedYield, requiredAssets, currentAssets, additionalAssets, progress };
+      const bondWeight = clean.bondWeight / 100;
+      const growth = clean.stockGrowth / 100;
+      const inflation = clean.inflation / 100;
+      const tax = clean.distributionTax / 100;
+      const annualTarget = clean.monthlyTarget * 12;
+      const unit = retirementYear(1, 0, bondWeight, growth, tax);
+      const grossCapacity = unit.distributions + Math.max(0, 1 - bondWeight + unit.stockGain);
+      const nominalRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain));
+      const realRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain - inflation));
+      const requiredAssets = realRate > 0 ? annualTarget / realRate : null;
+      const firstYear = retirementYear(currentAssets, annualTarget, bondWeight, growth, tax);
+      const realBaseline = currentAssets * (1 + inflation);
+      const projection = stress => {
+        const points = [currentAssets];
+        let balance = currentAssets;
+        let firstGap = null;
+        for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
+          const target = annualTarget * (1 + inflation) ** (year - 1);
+          const result = retirementYear(balance, target, bondWeight, stress && year === 1 ? RETIREMENT_STRESS_GROWTH : growth, tax);
+          if (firstGap == null && result.spendingGap >= 1) firstGap = year;
+          balance = result.ending;
+          points.push(balance / (1 + inflation) ** year);
+        }
+        return { points, firstGap };
+      };
+      const baseline = projection(false);
+      const stress = projection(true);
+      return { ...clean, firstYear, currentAssets, nominalRate, realRate, requiredAssets,
+        realChange: firstYear.ending - realBaseline, baseline: baseline.points, stress: stress.points,
+        baselineGap: baseline.firstGap, stressGap: stress.firstGap };
+    }
+
+    function retirementWon(value) {
+      return value == null ? "산출 불가" : compactWon(Math.round(value));
     }
 
     function syncRetirementInputs() {
-      const target = document.getElementById("retirementMonthlyTarget");
-      const slider = document.getElementById("retirementJepiWeight");
-      if (target) target.value = `${retirementPlanState.monthlyTarget.toLocaleString("ko-KR")}원`;
-      if (slider) slider.value = String(retirementPlanState.jepiWeight);
+      for (const [key, id] of Object.entries(retirementInputs)) {
+        const input = document.getElementById(id);
+        if (input) input.value = key === "monthlyTarget" ? retirementPlanState[key].toLocaleString("ko-KR") : retirementPlanState[key];
+      }
     }
 
     function renderRetirementPlan() {
       const panel = document.getElementById("retirementPanel");
       if (!panel) return;
       const result = calculateRetirementPlan();
-      const visibleProgress = Math.min(100, Math.max(0, result.progress));
-      const setText = (id, value) => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = value;
-      };
-      setText("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
-      setText("retirementCurrentAssets", compactWon(result.currentAssets));
-      setText("retirementRequiredAssets", compactWon(result.requiredAssets));
-      setText("retirementAdditionalAssets", compactWon(result.additionalAssets));
-      setText("retirementProgressPercent", `${result.progress.toFixed(1)}%`);
-      setText("retirementProgressAmounts", `${compactWon(result.currentAssets)} / ${compactWon(result.requiredAssets)}`);
-      setText("retirementProgressRemaining", result.additionalAssets > 0 ? `목표까지 ${compactWon(result.additionalAssets)} 남음` : "목표 달성");
-      setText("retirementJepiLabel", `JEPI ${result.jepiWeight}%`);
-      setText("retirementSp500Label", `S&P500 ${result.sp500Weight}%`);
-      setText("retirementWeightedYield", `${(result.weightedYield * 100).toFixed(2)}%`);
-      document.querySelectorAll("[data-retirement-target]").forEach((button) => {
-        const preset = Number(button.dataset.retirementTarget);
-        const active = Number.isFinite(preset) ? preset === result.monthlyTarget : ![5000000, 7500000, 10000000].includes(result.monthlyTarget);
+      const year = result.firstYear;
+      const set = (id, value) => { document.getElementById(id).textContent = value; };
+      const monthly = value => `${retirementWon(value / 12)}/월`;
+      set("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
+      set("retirementCurrentAssets", retirementWon(result.currentAssets));
+      set("retirementNominalLimit", monthly(result.currentAssets * result.nominalRate));
+      set("retirementRealLimit", monthly(result.currentAssets * result.realRate));
+      set("retirementRequiredAssets", retirementWon(result.requiredAssets));
+      set("retirementAdditionalAssets", result.requiredAssets == null ? "이 가정에서는 실질 원금 유지 불가" :
+        result.requiredAssets > result.currentAssets ? `${retirementWon(result.requiredAssets - result.currentAssets)} 추가 필요` : "현재 자산으로 목표 충족");
+      set("retirementBondLabel", `SGOV ${result.bondWeight}%`);
+      set("retirementSp500Label", `S&P 500 ${100 - result.bondWeight}%`);
+      set("retirementDividends", monthly(year.dividends));
+      set("retirementInterest", monthly(year.interest));
+      set("retirementStockSale", monthly(year.stockSale));
+      set("retirementCashGap", monthly(year.spendingGap));
+      set("retirementRealChange", Math.abs(result.realChange) < 1 ? "유지" : `${retirementWon(Math.abs(result.realChange))} ${result.realChange < 0 ? "감소" : "증가"}`);
+      set("retirementSaleCheck", year.spendingGap > 0.5 ? "주식 매도만으로 목표를 채울 수 없음" :
+        result.realChange < -0.5 ? "이 목표를 쓰면 실질 원금이 줄어듦" : "이 가정에서 목표를 써도 실질 원금 유지");
+      const gapLabel = year => year == null ? "30년 내 없음" : `${year}년 차`;
+      set("retirementProjectionGap", `생활비 첫 부족: 기본 ${gapLabel(result.baselineGap)} · 첫해 하락 ${gapLabel(result.stressGap)}`);
+      document.getElementById("retirementSaleCheck").classList.toggle("retirement-warning", year.spendingGap > 0.5 || result.realChange < -0.5);
+      document.querySelectorAll("[data-retirement-target]").forEach(button => {
+        const active = Number(button.dataset.retirementTarget) === result.monthlyTarget;
         button.classList.toggle("active", active);
         button.setAttribute("aria-pressed", String(active));
       });
-      document.querySelector(".retirement-additional-card")?.classList.toggle("complete", result.additionalAssets <= 0);
-      const bar = document.getElementById("retirementProgressBar");
-      if (bar) bar.style.width = `${visibleProgress}%`;
-      const track = document.getElementById("retirementProgressTrack");
-      if (track) track.setAttribute("aria-valuenow", String(Math.round(visibleProgress)));
       if (panel.classList.contains("active")) renderRetirementTargetChart(result);
     }
 
-    function renderRetirementTargetChart(result = calculateRetirementPlan()) {
+    function renderRetirementTargetChart(result) {
       const canvas = document.getElementById("retirementTargetChart");
       if (!canvas || !window.Chart) return;
-      const labels = Array.from({ length: 101 }, (_, weight) => weight);
-      const annualGrossTarget = result.monthlyTarget * 12 / (1 - RETIREMENT_TAX_RATE);
-      const targetAssets = labels.map((weight) => {
-        const ratio = weight / 100;
-        const weightedYield = (ratio * RETIREMENT_JEPI_YIELD) + ((1 - ratio) * RETIREMENT_SP500_YIELD);
-        return annualGrossTarget / weightedYield / 100000000;
-      });
-      const selectedPoint = labels.map((weight) => weight === result.jepiWeight ? targetAssets[weight] : null);
-      const currentAssets = result.currentAssets / 100000000;
-      const data = {
-        labels,
-        datasets: [
-          { label: "목표 투자자산", data: targetAssets, borderColor: chartColors.blue, borderWidth: 2, pointRadius: 0, tension: 0.15, fill: false },
-          { label: `현재 선택 ${result.jepiWeight}%`, data: selectedPoint, borderColor: chartColors.teal, backgroundColor: chartColors.teal, pointRadius: 6, pointHoverRadius: 7, showLine: false },
-          { label: "현재 투자 가능 자산", data: labels.map(() => currentAssets), borderColor: chartColors.muted, borderWidth: 2, borderDash: [7, 5], pointRadius: 0, fill: false }
-        ]
-      };
+      const labels = result.baseline.map((_, year) => year);
+      const series = (label, points, borderColor, borderDash) => ({ label, data: points.map(value => value / 100000000), borderColor, borderDash, pointRadius: 0, borderWidth: 2 });
+      const data = { labels, datasets: [
+        series("기본 가정", result.baseline, chartColors.teal),
+        series("첫해 주식 −25%", result.stress, chartColors.orange || "#d97706"),
+        series("현재 원금", labels.map(() => result.currentAssets), chartColors.muted, [6, 4])
+      ] };
       const options = {
-        responsive: true,
-        maintainAspectRatio: false,
+        responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          datalabels: { display: false },
-          legend: { position: "bottom", labels: { boxWidth: 14, usePointStyle: true } },
-          tooltip: {
-            callbacks: {
-              title: (items) => items.length ? `JEPI ${items[0].label}%` : "",
-              label: (context) => `${context.dataset.label}: ${Number(context.parsed.y || 0).toFixed(1)}억`
-            }
-          }
+          datalabels: { display: false }, legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } },
+          tooltip: { callbacks: { title: items => items[0] ? `${items[0].label}년` : "", label: item => `${item.dataset.label}: ${retirementWon(item.parsed.y * 100000000)}` } }
         },
-        scales: {
-          x: { title: { display: true, text: "JEPI 비중" }, ticks: { autoSkip: true, maxTicksLimit: 6, callback: (value) => `${labels[value]}%` }, grid: { display: false } },
-          y: { title: { display: true, text: "목표 투자자산(억원)" }, beginAtZero: false, ticks: { callback: (value) => `${value}억` } }
-        }
+        scales: { x: { ticks: { maxTicksLimit: 7, callback: index => `${labels[index]}년` } },
+          y: { beginAtZero: true, ticks: { callback: value => `${value}억` } } }
       };
       if (retirementTargetChartInstance) {
         retirementTargetChartInstance.data = data;
         retirementTargetChartInstance.options = options;
         retirementTargetChartInstance.update();
-        retirementTargetChartInstance.resize();
-        return;
-      }
-      retirementTargetChartInstance = new Chart(canvas, { type: "line", data, options });
+      } else retirementTargetChartInstance = new Chart(canvas, { type: "line", data, options });
     }
 
     function storeRetirementPlan({ scheduleServer = true } = {}) {
@@ -139,76 +161,41 @@
     }
 
     function collectRetirementPlanForServer() {
-      const target = document.getElementById("retirementMonthlyTarget");
-      const slider = document.getElementById("retirementJepiWeight");
-      retirementPlanState = normalizeRetirementPlan({
-        monthlyTarget: target ? toNumber(target.value) : retirementPlanState.monthlyTarget,
-        jepiWeight: slider ? Number(slider.value) : retirementPlanState.jepiWeight
-      });
       return { ...retirementPlanState };
     }
 
     function applyRetirementPlanState(value, { persist = true, render = true } = {}) {
       retirementPlanState = normalizeRetirementPlan(value);
       syncRetirementInputs();
-      if (persist) appStorage.setItem(RETIREMENT_PLAN_STORAGE_KEY, JSON.stringify(retirementPlanState));
+      if (persist) storeRetirementPlan({ scheduleServer: false });
       if (render) renderRetirementPlan();
     }
 
     function loadRetirementPlanInputs() {
       let stored = null;
-      try {
-        stored = JSON.parse(appStorage.getItem(RETIREMENT_PLAN_STORAGE_KEY) || "null");
-      } catch (error) {
-        console.warn("은퇴 계획 설정을 불러오지 못해 기본값을 사용합니다.", error);
-      }
-      const storedVersion = Number(appStorage.getItem(RETIREMENT_PLAN_DEFAULT_VERSION_STORAGE_KEY) || 0);
-      applyRetirementPlanState(resolveRetirementPlanDefaults(stored || RETIREMENT_PLAN_DEFAULTS, storedVersion), { persist: true, render: true });
-      appStorage.setItem(RETIREMENT_PLAN_DEFAULT_VERSION_STORAGE_KEY, String(RETIREMENT_PLAN_DEFAULT_VERSION));
-    }
-
-    function onRetirementPlanInput(event) {
-      if (event.target.id === "retirementMonthlyTarget") {
-        const value = toNumber(event.target.value);
-        if (value > 0) retirementPlanState.monthlyTarget = Math.round(value);
-      } else if (event.target.id === "retirementJepiWeight") {
-        retirementPlanState.jepiWeight = Number(event.target.value);
-      }
-      retirementPlanState = normalizeRetirementPlan(retirementPlanState);
-      renderRetirementPlan();
-      storeRetirementPlan();
-    }
-
-    function onRetirementPresetClick(event) {
-      const value = event.currentTarget.dataset.retirementTarget;
-      const target = document.getElementById("retirementMonthlyTarget");
-      if (value === "custom") {
-        document.querySelectorAll("[data-retirement-target]").forEach((button) => {
-          const active = button === event.currentTarget;
-          button.classList.toggle("active", active);
-          button.setAttribute("aria-pressed", String(active));
-        });
-        target?.focus();
-        target?.select();
-        return;
-      }
-      retirementPlanState.monthlyTarget = Number(value);
-      retirementPlanState = normalizeRetirementPlan(retirementPlanState);
-      syncRetirementInputs();
-      renderRetirementPlan();
-      storeRetirementPlan();
+      try { stored = JSON.parse(appStorage.getItem(RETIREMENT_PLAN_STORAGE_KEY) || "null"); }
+      catch (_error) { /* Use defaults for invalid saved state. */ }
+      const version = Number(appStorage.getItem(RETIREMENT_PLAN_DEFAULT_VERSION_STORAGE_KEY) || 0);
+      applyRetirementPlanState(resolveRetirementPlanDefaults(stored || RETIREMENT_PLAN_DEFAULTS, version));
     }
 
     function bindRetirementPlanEvents() {
-      const target = document.getElementById("retirementMonthlyTarget");
-      const slider = document.getElementById("retirementJepiWeight");
-      target?.addEventListener("input", onRetirementPlanInput);
-      target?.addEventListener("change", () => {
-        onRetirementPlanInput({ target });
+      for (const [key, id] of Object.entries(retirementInputs)) {
+        const input = document.getElementById(id);
+        input?.addEventListener("input", () => {
+          if (input.value.trim() === "" || !input.validity.valid) return;
+          const value = key === "monthlyTarget" ? toNumber(input.value) : Number(input.value);
+          if (!Number.isFinite(value) || value < retirementLimits[key][0]) return;
+          retirementPlanState = normalizeRetirementPlan({ ...retirementPlanState, [key]: value });
+          renderRetirementPlan();
+          storeRetirementPlan();
+        });
+        input?.addEventListener("blur", syncRetirementInputs);
+      }
+      document.querySelectorAll("[data-retirement-target]").forEach(button => button.addEventListener("click", () => {
+        retirementPlanState.monthlyTarget = Number(button.dataset.retirementTarget);
         syncRetirementInputs();
-      });
-      target?.addEventListener("blur", syncRetirementInputs);
-      slider?.addEventListener("input", onRetirementPlanInput);
-      slider?.addEventListener("change", onRetirementPlanInput);
-      document.querySelectorAll("[data-retirement-target]").forEach((button) => button.addEventListener("click", onRetirementPresetClick));
+        renderRetirementPlan();
+        storeRetirementPlan();
+      }));
     }
