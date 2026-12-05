@@ -124,7 +124,7 @@
       if (panel.classList.contains("active")) renderRetirementTargetChart(result);
     }
 
-    function renderRetirementTargetChart(result) {
+    function renderRetirementTargetChart(result = calculateRetirementPlan()) {
       const canvas = document.getElementById("retirementTargetChart");
       if (!canvas || !window.Chart) return;
       const labels = result.baseline.map((_, year) => year);

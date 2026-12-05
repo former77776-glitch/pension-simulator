@@ -328,8 +328,18 @@
               <button type="button" data-retirement-target="10000000">1,000만</button>
             </div>
           </div>
-          <div class="card retirement-metric"><span>현재 투자 가능 자산</span><strong id="retirementCurrentAssets">-</strong><small id="retirementPensionIncluded">현금 + 주식 + 금 + 연금</small></div>
-          <div class="card retirement-metric"><span>원금을 지키는 데 필요한 자산</span><strong id="retirementRequiredAssets">-</strong><small id="retirementAdditionalAssets">-</small></div>
+          <div class="card retirement-metric retirement-current-card">
+            <small class="retirement-metric-kind">자산 대시보드 · 최신 월</small>
+            <span>현재 투자 가능 자산</span>
+            <strong id="retirementCurrentAssets">-</strong>
+            <small id="retirementPensionIncluded">현금 + 주식 + 금 + 연금</small>
+          </div>
+          <div class="card retirement-metric retirement-required-card">
+            <small class="retirement-metric-kind">시뮬레이션 목표</small>
+            <span>은퇴 시 필요 금액</span>
+            <strong id="retirementRequiredAssets">-</strong>
+            <small id="retirementAdditionalAssets">-</small>
+          </div>
         </section>
 
         <section class="retirement-planning-grid">

@@ -182,6 +182,15 @@ body { background: var(--lab-bg); }
 #retirementPanel .retirement-target-card label { color: var(--lab-text); font-weight: 700; }
 #retirementPanel .retirement-target-input input { color: var(--lab-text); font-size: 24px; font-weight: 750; }
 #retirementPanel .retirement-target-input span { white-space: nowrap; }
+#retirementPanel .retirement-current-card { background: var(--lab-panel); }
+#retirementPanel .retirement-required-card {
+  border-color: light-dark(#809de0, #557bb5);
+  background: light-dark(#eef4ff, #1c2c46);
+}
+#retirementPanel .retirement-required-card :is(.retirement-metric-kind, strong) {
+  color: light-dark(#174b9b, #9cbeff);
+}
+#retirementPanel .retirement-metric-kind { font-size: 11px; font-weight: 700; }
 .retirement-planning-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .retirement-planning-grid > section { min-width: 0; border-top: 1px solid var(--lab-border); padding: 12px 0 0; }
 .retirement-planning-grid h3 { margin: 0 0 12px; font-size: 16px; }
