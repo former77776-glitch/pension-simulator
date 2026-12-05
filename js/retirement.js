@@ -59,11 +59,11 @@
       const annualTarget = clean.monthlyTarget * 12;
       const unit = retirementYear(1, 0, bondWeight, growth, tax);
       const grossCapacity = unit.distributions + Math.max(0, 1 - bondWeight + unit.stockGain);
-      const nominalRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain));
       const realRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain - inflation));
       const requiredAssets = realRate > 0 ? annualTarget / realRate : null;
       const firstYear = retirementYear(currentAssets, annualTarget, bondWeight, growth, tax);
       const baseline = [currentAssets];
+      const stockSales = [null];
       let balance = currentAssets;
       let firstGap = null;
       for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
@@ -72,9 +72,10 @@
         if (firstGap == null && result.spendingGap >= 1) firstGap = year;
         balance = result.ending;
         baseline.push(balance / (1 + inflation) ** year);
+        stockSales.push(result.stockSale);
       }
-      return { ...clean, firstYear, currentAssets, nominalRate, realRate, requiredAssets,
-        realChange: baseline[1] - currentAssets, baseline, firstGap };
+      return { ...clean, firstYear, currentAssets, requiredAssets,
+        realChange: baseline[1] - currentAssets, baseline, stockSales, firstGap };
     }
 
     function retirementWon(value) {
@@ -99,10 +100,6 @@
       set("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
       set("retirementCurrentAssets", retirementWon(result.currentAssets));
       set("retirementPensionIncluded", `연금 ${retirementWon(assets.pension)} 포함`);
-      set("retirementNominalLimit", monthly(result.currentAssets * result.nominalRate));
-      set("retirementRealLimit", monthly(result.currentAssets * result.realRate));
-      const monthlyGap = result.monthlyTarget - result.currentAssets * result.realRate / 12;
-      set("retirementRealDetail", monthlyGap > 1 ? `목표 생활비보다 ${retirementWon(monthlyGap)}/월 부족` : "목표 생활비 충당 가능");
       set("retirementRequiredAssets", retirementWon(result.requiredAssets));
       set("retirementAdditionalAssets", result.requiredAssets == null ? "실질 원금을 유지하며 인출할 수 없음" :
         result.requiredAssets > result.currentAssets ? `${retirementWon(result.requiredAssets - result.currentAssets)} 추가 필요` : "현재 자산으로 목표 충족");
@@ -134,17 +131,26 @@
       const series = (label, points, borderColor, borderDash) => ({ label, data: points.map(value => value / 100000000), borderColor, borderDash, pointRadius: 0, borderWidth: 2 });
       const data = { labels, datasets: [
         series("인출 후 실질 잔액", result.baseline, chartColors.teal),
-        series("현재 원금", labels.map(() => result.currentAssets), chartColors.muted, [6, 4])
+        series("현재 원금", labels.map(() => result.currentAssets), chartColors.muted, [6, 4]),
+        { label: "연간 주식 매도액", yAxisID: "ySales",
+          data: result.stockSales.map(value => value == null ? null : value / 10000),
+          borderColor: chartColors.orange || "#d97706", borderWidth: 2, pointRadius: 0 }
       ] };
       const options = {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
           datalabels: { display: false }, legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } },
-          tooltip: { callbacks: { title: items => items[0] ? `${items[0].label}년` : "", label: item => `${item.dataset.label}: ${retirementWon(item.parsed.y * 100000000)}` } }
+          tooltip: { callbacks: { title: items => items[0] ? `${items[0].label}년` : "", label: item => {
+            const sale = item.dataset.yAxisID === "ySales";
+            return `${item.dataset.label}: ${retirementWon(item.parsed.y * (sale ? 10000 : 100000000))}${sale ? "/년" : ""}`;
+          } } }
         },
         scales: { x: { ticks: { maxTicksLimit: 7, callback: index => `${labels[index]}년` } },
-          y: { beginAtZero: true, ticks: { callback: value => `${value}억` } } }
+          y: { beginAtZero: true, ticks: { maxTicksLimit: 6, callback: value => `${value}억` } },
+          ySales: { position: "right", beginAtZero: true, suggestedMax: 1, grid: { drawOnChartArea: false },
+            title: { display: true, text: "매도액(만원/년)" },
+            ticks: { maxTicksLimit: 6, callback: value => Number(value).toLocaleString("ko-KR") } } }
       };
       if (retirementTargetChartInstance) {
         retirementTargetChartInstance.data = data;
