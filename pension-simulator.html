@@ -370,14 +370,14 @@
         </section>
         <section class="card retirement-chart-card">
           <h3 class="chart-title">인출 후 실질 잔액과 연간 매도액</h3>
-          <div class="chart-desc">왼쪽: 현재 구매력 기준 잔액 · 오른쪽: 주식·채권 매도액</div>
+          <div class="chart-desc">왼쪽: 현재 구매력 기준 잔액 · 오른쪽: 연간 주식+채권 매도액</div>
           <div class="retirement-compare-controls">
             <label for="retirementCompareAssets">비교용 시작 자산</label>
             <div class="retirement-compare-input"><input id="retirementCompareAssets" type="number" inputmode="decimal" min="0" max="10000" step="any" placeholder="예: 20" aria-describedby="retirementCompareStatus"><span>억원</span></div>
             <button type="button" id="retirementClearComparison" hidden>비교 해제</button>
           </div>
           <p id="retirementCompareStatus" class="retirement-model-note" role="status">비교 금액은 자산 대시보드에 저장되지 않습니다.</p>
-          <div class="retirement-chart-box"><canvas id="retirementTargetChart" role="img" aria-label="30년 실질 잔액과 연간 주식 및 채권 매도액"></canvas></div>
+          <div class="retirement-chart-box"><canvas id="retirementTargetChart" role="img" aria-label="30년 실질 잔액과 연간 주식·채권 합산 매도액"></canvas></div>
           <p id="retirementProjectionGap" class="retirement-model-note"></p>
           <p class="retirement-model-note">생활비는 배당·분배금, 주식 매도, 채권 매도 순으로 충당합니다. 매년 남은 자산을 선택한 비중으로 다시 나눕니다. 채권 가격 변동은 0%로 가정하고 수익은 분배금에만 반영합니다. 실제 연금 인출 시점, 환율, 계좌별 세금·매도세·매매 비용은 반영하지 않습니다.</p>
         </section>

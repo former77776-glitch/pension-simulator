@@ -63,8 +63,7 @@
       const requiredAssets = realRate > 0 ? annualTarget / realRate : null;
       const firstYear = retirementYear(currentAssets, annualTarget, bondWeight, growth, tax);
       const baseline = [currentAssets];
-      const stockSales = [null];
-      const bondSales = [null];
+      const totalSales = [null];
       let balance = currentAssets;
       let firstGap = null;
       for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
@@ -73,11 +72,10 @@
         if (firstGap == null && result.spendingGap >= 1) firstGap = year;
         balance = result.ending;
         baseline.push(balance / (1 + inflation) ** year);
-        stockSales.push(result.stockSale);
-        bondSales.push(result.bondSale);
+        totalSales.push(result.stockSale + result.bondSale);
       }
       return { ...clean, firstYear, currentAssets, requiredAssets,
-        realChange: baseline[1] - currentAssets, baseline, stockSales, bondSales, firstGap };
+        realChange: baseline[1] - currentAssets, baseline, totalSales, firstGap };
     }
 
     function retirementWon(value) {
@@ -140,24 +138,21 @@
       if (!canvas || !window.Chart) return;
       const labels = result.baseline.map((_, year) => year);
       const salesColor = chartColors.orange || "#d97706";
-      const bondSalesColor = chartColors.blue;
       const series = (label, points, color, axis = "y", comparison = false) => ({
         label, yAxisID: axis, data: points.map(value => value == null ? null : value / (axis === "ySales" ? 10000 : 100000000)),
         borderColor: color, backgroundColor: color, pointRadius: 0, borderWidth: 2, borderDash: comparison ? [6, 4] : []
       });
       const datasets = [
         series("실질 잔액", result.baseline, chartColors.teal),
-        series("연간 주식 매도액", result.stockSales, salesColor, "ySales"),
+        series("주식+채권 매도액", result.totalSales, salesColor, "ySales"),
         { ...series("현재 원금", labels.map(year => year === 0 ? result.currentAssets : null), chartColors.teal),
           showLine: false, pointRadius: 6, pointHoverRadius: 7, pointBackgroundColor: chartColors.teal,
           pointBorderColor: chartColors.text || chartColors.muted, pointBorderWidth: 2, order: -1, clip: 8 }
       ];
-      if (result.bondSales.some(value => value >= 1)) datasets.push(series("연간 채권 매도액", result.bondSales, bondSalesColor, "ySales"));
       if (comparison) datasets.push(
         series("비교 실질 잔액", comparison.baseline, chartColors.teal, "y", true),
-        series("비교 주식 매도액", comparison.stockSales, salesColor, "ySales", true)
+        series("비교 주식+채권 매도액", comparison.totalSales, salesColor, "ySales", true)
       );
-      if (comparison?.bondSales.some(value => value >= 1)) datasets.push(series("비교 채권 매도액", comparison.bondSales, bondSalesColor, "ySales", true));
       const data = { labels, datasets };
       const options = {
         responsive: true, maintainAspectRatio: false, animation: false,
