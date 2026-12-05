@@ -2,9 +2,8 @@
     const RETIREMENT_PLAN_DEFAULT_VERSION_STORAGE_KEY = "pensionRetirementPlanDefaultVersion";
     const RETIREMENT_PLAN_DEFAULT_VERSION = 3;
     const RETIREMENT_PLAN_DEFAULTS = Object.freeze({ monthlyTarget: 10000000, bondWeight: 50, stockGrowth: 5, inflation: 2, distributionTax: 15.4 });
-    const RETIREMENT_SGOV_YIELD = 0.0394;
+    const RETIREMENT_SHORT_TREASURY_YIELD = 0.0394;
     const RETIREMENT_SP500_YIELD = 0.011;
-    const RETIREMENT_STRESS_GROWTH = -0.25;
     const RETIREMENT_YEARS = 30;
     const retirementInputs = {
       monthlyTarget: "retirementMonthlyTarget", bondWeight: "retirementBondWeight",
@@ -29,26 +28,29 @@
       return clean;
     }
 
-    function retirementInvestableAssets() {
+    function retirementAssetBreakdown() {
       const totals = assetCategoryTotals(latestManagedPeriod());
-      return ["현금", "주식", "금"].reduce((sum, key) => sum + Math.max(0, Number(totals[key]) || 0), 0);
+      const amount = key => Math.max(0, Number(totals[key]) || 0);
+      const pension = amount("연금");
+      return { pension, total: pension + amount("현금") + amount("주식") + amount("금") };
     }
 
     function retirementYear(balance, target, bondWeight, stockGrowth, tax) {
       const bonds = balance * bondWeight;
       const stock = balance - bonds;
       const dividends = stock * RETIREMENT_SP500_YIELD * (1 - tax);
-      const interest = bonds * RETIREMENT_SGOV_YIELD * (1 - tax);
+      const interest = bonds * RETIREMENT_SHORT_TREASURY_YIELD * (1 - tax);
       const distributions = dividends + interest;
       const stockGain = stock * stockGrowth;
       const saleNeeded = Math.max(0, target - distributions);
       const stockSale = Math.min(saleNeeded, Math.max(0, stock + stockGain));
-      return { dividends, interest, stockSale, saleNeeded, stockGain, distributions,
+      return { dividends, interest, stockSale, stockGain, distributions,
+        surplus: Math.max(0, distributions - target),
         spendingGap: Math.max(0, saleNeeded - stockSale),
         ending: Math.max(0, balance + stockGain + distributions - Math.min(distributions, target) - stockSale) };
     }
 
-    function calculateRetirementPlan(state = retirementPlanState, currentAssets = retirementInvestableAssets()) {
+    function calculateRetirementPlan(state = retirementPlanState, currentAssets = retirementAssetBreakdown().total) {
       const clean = normalizeRetirementPlan(state);
       const bondWeight = clean.bondWeight / 100;
       const growth = clean.stockGrowth / 100;
@@ -61,25 +63,18 @@
       const realRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain - inflation));
       const requiredAssets = realRate > 0 ? annualTarget / realRate : null;
       const firstYear = retirementYear(currentAssets, annualTarget, bondWeight, growth, tax);
-      const realBaseline = currentAssets * (1 + inflation);
-      const projection = stress => {
-        const points = [currentAssets];
-        let balance = currentAssets;
-        let firstGap = null;
-        for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
-          const target = annualTarget * (1 + inflation) ** (year - 1);
-          const result = retirementYear(balance, target, bondWeight, stress && year === 1 ? RETIREMENT_STRESS_GROWTH : growth, tax);
-          if (firstGap == null && result.spendingGap >= 1) firstGap = year;
-          balance = result.ending;
-          points.push(balance / (1 + inflation) ** year);
-        }
-        return { points, firstGap };
-      };
-      const baseline = projection(false);
-      const stress = projection(true);
+      const baseline = [currentAssets];
+      let balance = currentAssets;
+      let firstGap = null;
+      for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
+        const target = annualTarget * (1 + inflation) ** (year - 1);
+        const result = retirementYear(balance, target, bondWeight, growth, tax);
+        if (firstGap == null && result.spendingGap >= 1) firstGap = year;
+        balance = result.ending;
+        baseline.push(balance / (1 + inflation) ** year);
+      }
       return { ...clean, firstYear, currentAssets, nominalRate, realRate, requiredAssets,
-        realChange: firstYear.ending - realBaseline, baseline: baseline.points, stress: stress.points,
-        baselineGap: baseline.firstGap, stressGap: stress.firstGap };
+        realChange: baseline[1] - currentAssets, baseline, firstGap };
     }
 
     function retirementWon(value) {
@@ -96,28 +91,33 @@
     function renderRetirementPlan() {
       const panel = document.getElementById("retirementPanel");
       if (!panel) return;
-      const result = calculateRetirementPlan();
+      const assets = retirementAssetBreakdown();
+      const result = calculateRetirementPlan(retirementPlanState, assets.total);
       const year = result.firstYear;
       const set = (id, value) => { document.getElementById(id).textContent = value; };
       const monthly = value => `${retirementWon(value / 12)}/월`;
       set("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
       set("retirementCurrentAssets", retirementWon(result.currentAssets));
+      set("retirementPensionIncluded", `연금 ${retirementWon(assets.pension)} 포함`);
       set("retirementNominalLimit", monthly(result.currentAssets * result.nominalRate));
       set("retirementRealLimit", monthly(result.currentAssets * result.realRate));
+      const monthlyGap = result.monthlyTarget - result.currentAssets * result.realRate / 12;
+      set("retirementRealDetail", monthlyGap > 1 ? `목표 생활비보다 ${retirementWon(monthlyGap)}/월 부족` : "목표 생활비 충당 가능");
       set("retirementRequiredAssets", retirementWon(result.requiredAssets));
-      set("retirementAdditionalAssets", result.requiredAssets == null ? "이 가정에서는 실질 원금 유지 불가" :
+      set("retirementAdditionalAssets", result.requiredAssets == null ? "실질 원금을 유지하며 인출할 수 없음" :
         result.requiredAssets > result.currentAssets ? `${retirementWon(result.requiredAssets - result.currentAssets)} 추가 필요` : "현재 자산으로 목표 충족");
-      set("retirementBondLabel", `SGOV ${result.bondWeight}%`);
+      set("retirementBondLabel", `미국 단기채 ${result.bondWeight}%`);
       set("retirementSp500Label", `S&P 500 ${100 - result.bondWeight}%`);
       set("retirementDividends", monthly(year.dividends));
       set("retirementInterest", monthly(year.interest));
       set("retirementStockSale", monthly(year.stockSale));
       set("retirementCashGap", monthly(year.spendingGap));
+      set("retirementSurplus", monthly(year.surplus));
+      document.getElementById("retirementSurplus").parentElement.hidden = year.surplus < 0.5;
       set("retirementRealChange", Math.abs(result.realChange) < 1 ? "유지" : `${retirementWon(Math.abs(result.realChange))} ${result.realChange < 0 ? "감소" : "증가"}`);
       set("retirementSaleCheck", year.spendingGap > 0.5 ? "주식 매도만으로 목표를 채울 수 없음" :
         result.realChange < -0.5 ? "이 목표를 쓰면 실질 원금이 줄어듦" : "이 가정에서 목표를 써도 실질 원금 유지");
-      const gapLabel = year => year == null ? "30년 내 없음" : `${year}년 차`;
-      set("retirementProjectionGap", `생활비 첫 부족: 기본 ${gapLabel(result.baselineGap)} · 첫해 하락 ${gapLabel(result.stressGap)}`);
+      set("retirementProjectionGap", result.firstGap == null ? "30년간 목표 생활비 충당" : `생활비 첫 부족: ${result.firstGap}년 차`);
       document.getElementById("retirementSaleCheck").classList.toggle("retirement-warning", year.spendingGap > 0.5 || result.realChange < -0.5);
       document.querySelectorAll("[data-retirement-target]").forEach(button => {
         const active = Number(button.dataset.retirementTarget) === result.monthlyTarget;
@@ -133,8 +133,7 @@
       const labels = result.baseline.map((_, year) => year);
       const series = (label, points, borderColor, borderDash) => ({ label, data: points.map(value => value / 100000000), borderColor, borderDash, pointRadius: 0, borderWidth: 2 });
       const data = { labels, datasets: [
-        series("기본 가정", result.baseline, chartColors.teal),
-        series("첫해 주식 −25%", result.stress, chartColors.orange || "#d97706"),
+        series("인출 후 실질 잔액", result.baseline, chartColors.teal),
         series("현재 원금", labels.map(() => result.currentAssets), chartColors.muted, [6, 4])
       ] };
       const options = {

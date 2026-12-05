@@ -319,9 +319,9 @@
           <span class="retirement-period" id="retirementAssetPeriod">최신 자산 기준</span>
         </header>
         <section class="retirement-summary" aria-label="원금 유지 인출 한도">
-          <div class="card retirement-metric"><span>현재 투자 가능 자산</span><strong id="retirementCurrentAssets">-</strong><small>현금 + 주식 + 금</small></div>
+          <div class="card retirement-metric"><span>현재 투자 가능 자산</span><strong id="retirementCurrentAssets">-</strong><small id="retirementPensionIncluded">현금 + 주식 + 금 + 연금</small></div>
           <div class="card retirement-metric"><span>명목 원금 유지</span><strong id="retirementNominalLimit">-</strong><small>물가 미반영 월 인출 한도</small></div>
-          <div class="card retirement-metric retirement-primary-metric"><span>실질 원금 유지</span><strong id="retirementRealLimit">-</strong><small>구매력 유지 월 인출 한도</small></div>
+          <div class="card retirement-metric retirement-primary-metric"><span>실질 원금 유지 월 한도</span><strong id="retirementRealLimit">-</strong><small id="retirementRealDetail">-</small></div>
           <div class="card retirement-metric"><span>목표 생활비에 필요한 자산</span><strong id="retirementRequiredAssets">-</strong><small id="retirementAdditionalAssets">-</small></div>
         </section>
 
@@ -335,14 +335,14 @@
               <button type="button" data-retirement-target="7500000">750만</button>
               <button type="button" data-retirement-target="10000000">1,000만</button>
             </div>
-            <div class="retirement-weight-labels"><span id="retirementBondLabel">SGOV 50%</span><span id="retirementSp500Label">S&amp;P 500 50%</span></div>
+            <div class="retirement-weight-labels"><span id="retirementBondLabel">미국 단기채 50%</span><span id="retirementSp500Label">S&amp;P 500 50%</span></div>
             <input class="retirement-slider" type="range" id="retirementBondWeight" min="0" max="100" value="50" aria-label="미국 단기채 ETF 비중">
             <div class="retirement-rate-inputs">
               <label>주가 상승률 (배당 제외)<input id="retirementStockGrowth" type="number" min="-50" max="30" step="any" value="5"><span>%</span></label>
               <label>물가상승률<input id="retirementInflation" type="number" min="0" max="20" step="any" value="2"><span>%</span></label>
               <label>배당·분배금 가정 세율<input id="retirementDistributionTax" type="number" min="0" max="60" step="any" value="15.4"><span>%</span></label>
             </div>
-            <p class="retirement-model-note"><a href="https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf" target="_blank" rel="noopener noreferrer">SGOV 3.94%</a> · 2026.12.02 기준 30일 SEC 수익률 고정<br>S&amp;P 500 배당률 1.1% 가정</p>
+            <p class="retirement-model-note"><a href="https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf" target="_blank" rel="noopener noreferrer">미국 단기채 수익률 가정 3.94%</a> · 2026.12.02 미국 상장 ETF 공시 참고. 국내 상장 ETF의 실제 수익률이 아닙니다.<br>S&amp;P 500 배당률 1.1% 가정</p>
           </section>
           <section aria-labelledby="retirementCashTitle">
             <h3 id="retirementCashTitle">첫해 생활비 재원</h3>
@@ -351,6 +351,7 @@
               <div><dt>단기채 분배금 (세후)</dt><dd id="retirementInterest">-</dd></div>
               <div><dt>주식 매도 (매도세 제외)</dt><dd id="retirementStockSale">-</dd></div>
               <div><dt>충당하지 못한 생활비</dt><dd id="retirementCashGap">-</dd></div>
+              <div hidden><dt>재투자할 배당·분배금</dt><dd id="retirementSurplus">-</dd></div>
               <div><dt>첫해 실질 원금 변화</dt><dd id="retirementRealChange">-</dd></div>
             </dl>
             <strong id="retirementSaleCheck" role="status"></strong>
@@ -358,9 +359,9 @@
         </section>
         <section class="card retirement-chart-card">
           <h3 class="chart-title">목표 생활비 인출 후 실질 잔액</h3>
-          <div class="retirement-chart-box"><canvas id="retirementTargetChart" role="img" aria-label="기본 및 첫해 주가 하락 가정의 30년 실질 잔액"></canvas></div>
+          <div class="retirement-chart-box"><canvas id="retirementTargetChart" role="img" aria-label="현재 원금과 목표 생활비 인출 후 30년 실질 잔액 비교"></canvas></div>
           <p id="retirementProjectionGap" class="retirement-model-note"></p>
-          <p class="retirement-model-note">매년 선택 비중으로 재조정하고 남는 분배금은 재투자합니다. 생활비는 물가만큼 올리며, 충당하지 못한 생활비는 잔액에서 차감하지 않습니다. 채권은 생활비를 위해 매도하지 않습니다. 환율·매도세·매매 비용은 반영하지 않으며, 가정 수익률은 실제 수익이나 원금 보장을 뜻하지 않습니다.</p>
+          <p class="retirement-model-note">현금·주식·금·연금을 선택 비중으로 투자한다고 가정합니다. 연금의 인출 가능 시점, 계좌별 세금, 환율·매도세·매매 비용은 제외합니다. 생활비는 물가에 맞춰 올리고, 채권 매도 없이 충당한 생활비만 잔액에서 차감합니다. 추정 결과이며 원금 보장은 아닙니다.</p>
         </section>
       </div>
     </section>

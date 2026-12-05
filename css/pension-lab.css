@@ -189,6 +189,7 @@ body { background: var(--lab-bg); }
 .retirement-rate-inputs input { width: 100%; min-width: 0; }
 .retirement-cashflow { margin: 0 0 12px; }
 .retirement-cashflow div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--lab-border); }
+.retirement-cashflow div[hidden] { display: none; }
 .retirement-cashflow dt, .retirement-model-note { color: var(--lab-muted); font-size: 13px; }
 .retirement-cashflow dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .retirement-model-note { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
