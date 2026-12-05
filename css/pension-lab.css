@@ -206,6 +206,11 @@ body { background: var(--lab-bg); }
 .retirement-cashflow dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .retirement-model-note { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 .retirement-model-note a { color: var(--lab-teal); }
+.retirement-compare-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.retirement-compare-controls label { font-size: 13px; color: var(--lab-muted); }
+.retirement-compare-input { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--lab-muted); }
+.retirement-compare-input input { width: 96px; min-width: 0; }
+.retirement-compare-controls button[hidden] { display: none; }
 .retirement-warning { color: light-dark(#a4212a, #ff9393); }
 @media (max-width: 768px) {
   #retirementPanel .retirement-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }

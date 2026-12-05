@@ -126,22 +126,39 @@
 
     function renderRetirementTargetChart(result = calculateRetirementPlan()) {
       const canvas = document.getElementById("retirementTargetChart");
+      const input = document.getElementById("retirementCompareAssets");
+      const hasAmount = input.value !== "" || input.validity.badInput;
+      const validAmount = hasAmount && input.validity.valid && Number.isFinite(input.valueAsNumber);
+      const comparison = validAmount ? calculateRetirementPlan(result, Math.round(input.valueAsNumber * 100000000)) : null;
+      document.getElementById("retirementClearComparison").hidden = !hasAmount;
+      document.getElementById("retirementCompareStatus").textContent = comparison
+        ? `비교: 첫해 주식 매도 ${retirementWon(comparison.firstYear.stockSale)}/년 · 30년 후 실질 잔액 ${retirementWon(comparison.baseline.at(-1))}`
+        : hasAmount ? "0~10,000억원 사이의 금액을 입력해 주세요." : "비교 금액은 자산 대시보드에 저장되지 않습니다.";
       if (!canvas || !window.Chart) return;
       const labels = result.baseline.map((_, year) => year);
-      const series = (label, points, borderColor, borderDash) => ({ label, data: points.map(value => value / 100000000), borderColor, borderDash, pointRadius: 0, borderWidth: 2 });
-      const data = { labels, datasets: [
-        series("인출 후 실질 잔액", result.baseline, chartColors.teal),
-        series("현재 원금", labels.map(() => result.currentAssets), chartColors.muted, [6, 4]),
-        { label: "연간 주식 매도액", yAxisID: "ySales",
-          data: result.stockSales.map(value => value == null ? null : value / 10000),
-          borderColor: chartColors.orange || "#d97706", borderWidth: 2, pointRadius: 0 }
-      ] };
+      const salesColor = chartColors.orange || "#d97706";
+      const series = (label, points, color, axis = "y", comparison = false) => ({
+        label, yAxisID: axis, data: points.map(value => value == null ? null : value / (axis === "ySales" ? 10000 : 100000000)),
+        borderColor: color, backgroundColor: color, pointRadius: 0, borderWidth: 2, borderDash: comparison ? [6, 4] : []
+      });
+      const datasets = [
+        series("실질 잔액", result.baseline, chartColors.teal),
+        series("연간 주식 매도액", result.stockSales, salesColor, "ySales"),
+        { ...series("현재 원금", labels.map(year => year === 0 ? result.currentAssets : null), chartColors.teal),
+          showLine: false, pointRadius: 6, pointHoverRadius: 7, pointBackgroundColor: chartColors.teal,
+          pointBorderColor: chartColors.text || chartColors.muted, pointBorderWidth: 2, order: -1, clip: 8 }
+      ];
+      if (comparison) datasets.push(
+        series("비교 실질 잔액", comparison.baseline, chartColors.teal, "y", true),
+        series("비교 주식 매도액", comparison.stockSales, salesColor, "ySales", true)
+      );
+      const data = { labels, datasets };
       const options = {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          datalabels: { display: false }, legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } },
-          tooltip: { callbacks: { title: items => items[0] ? `${items[0].label}년` : "", label: item => {
+          datalabels: { display: false }, legend: { position: "bottom", labels: { boxWidth: 18, boxHeight: 5 } },
+          tooltip: { filter: item => item.dataIndex !== 0 || item.datasetIndex !== 0, callbacks: { title: items => items[0] ? `${items[0].label}년` : "", label: item => {
             const sale = item.dataset.yAxisID === "ySales";
             return `${item.dataset.label}: ${retirementWon(item.parsed.y * (sale ? 10000 : 100000000))}${sale ? "/년" : ""}`;
           } } }
@@ -185,6 +202,13 @@
     }
 
     function bindRetirementPlanEvents() {
+      const comparison = document.getElementById("retirementCompareAssets");
+      comparison.addEventListener("input", () => renderRetirementTargetChart());
+      document.getElementById("retirementClearComparison").addEventListener("click", () => {
+        comparison.value = "";
+        renderRetirementTargetChart();
+        comparison.focus();
+      });
       for (const [key, id] of Object.entries(retirementInputs)) {
         const input = document.getElementById(id);
         input?.addEventListener("input", () => {
