@@ -44,10 +44,11 @@
       const stockGain = stock * stockGrowth;
       const saleNeeded = Math.max(0, target - distributions);
       const stockSale = Math.min(saleNeeded, Math.max(0, stock + stockGain));
-      return { dividends, interest, stockSale, stockGain, distributions,
+      const bondSale = Math.min(bonds, Math.max(0, saleNeeded - stockSale));
+      return { dividends, interest, stockSale, bondSale, stockGain, distributions,
         surplus: Math.max(0, distributions - target),
-        spendingGap: Math.max(0, saleNeeded - stockSale),
-        ending: Math.max(0, balance + stockGain + distributions - Math.min(distributions, target) - stockSale) };
+        spendingGap: Math.max(0, saleNeeded - stockSale - bondSale),
+        ending: Math.max(0, balance + stockGain + distributions - Math.min(distributions, target) - stockSale - bondSale) };
     }
 
     function calculateRetirementPlan(state = retirementPlanState, currentAssets = retirementAssetBreakdown().total) {
@@ -58,12 +59,12 @@
       const tax = clean.distributionTax / 100;
       const annualTarget = clean.monthlyTarget * 12;
       const unit = retirementYear(1, 0, bondWeight, growth, tax);
-      const grossCapacity = unit.distributions + Math.max(0, 1 - bondWeight + unit.stockGain);
-      const realRate = Math.max(0, Math.min(grossCapacity, unit.distributions + unit.stockGain - inflation));
+      const realRate = Math.max(0, unit.distributions + unit.stockGain - inflation);
       const requiredAssets = realRate > 0 ? annualTarget / realRate : null;
       const firstYear = retirementYear(currentAssets, annualTarget, bondWeight, growth, tax);
       const baseline = [currentAssets];
       const stockSales = [null];
+      const bondSales = [null];
       let balance = currentAssets;
       let firstGap = null;
       for (let year = 1; year <= RETIREMENT_YEARS; year += 1) {
@@ -73,9 +74,10 @@
         balance = result.ending;
         baseline.push(balance / (1 + inflation) ** year);
         stockSales.push(result.stockSale);
+        bondSales.push(result.bondSale);
       }
       return { ...clean, firstYear, currentAssets, requiredAssets,
-        realChange: baseline[1] - currentAssets, baseline, stockSales, firstGap };
+        realChange: baseline[1] - currentAssets, baseline, stockSales, bondSales, firstGap };
     }
 
     function retirementWon(value) {
@@ -108,11 +110,12 @@
       set("retirementDividends", monthly(year.dividends));
       set("retirementInterest", monthly(year.interest));
       set("retirementStockSale", monthly(year.stockSale));
+      set("retirementBondSale", monthly(year.bondSale));
       set("retirementCashGap", monthly(year.spendingGap));
       set("retirementSurplus", monthly(year.surplus));
       document.getElementById("retirementSurplus").parentElement.hidden = year.surplus < 0.5;
       set("retirementRealChange", Math.abs(result.realChange) < 1 ? "유지" : `${retirementWon(Math.abs(result.realChange))} ${result.realChange < 0 ? "감소" : "증가"}`);
-      set("retirementSaleCheck", year.spendingGap > 0.5 ? "주식 매도만으로 목표를 채울 수 없음" :
+      set("retirementSaleCheck", year.spendingGap > 0.5 ? "주식과 채권을 모두 팔아도 목표 생활비 부족" :
         result.realChange < -0.5 ? "이 목표를 쓰면 실질 원금이 줄어듦" : "이 가정에서 목표를 써도 실질 원금 유지");
       set("retirementProjectionGap", result.firstGap == null ? "30년간 목표 생활비 충당" : `생활비 첫 부족: ${result.firstGap}년 차`);
       document.getElementById("retirementSaleCheck").classList.toggle("retirement-warning", year.spendingGap > 0.5 || result.realChange < -0.5);
@@ -132,11 +135,12 @@
       const comparison = validAmount ? calculateRetirementPlan(result, Math.round(input.valueAsNumber * 100000000)) : null;
       document.getElementById("retirementClearComparison").hidden = !hasAmount;
       document.getElementById("retirementCompareStatus").textContent = comparison
-        ? `비교: 첫해 주식 매도 ${retirementWon(comparison.firstYear.stockSale)}/년 · 30년 후 실질 잔액 ${retirementWon(comparison.baseline.at(-1))}`
+        ? `비교: 첫해 매도 주식 ${retirementWon(comparison.firstYear.stockSale)} · 채권 ${retirementWon(comparison.firstYear.bondSale)} / 30년 후 실질 잔액 ${retirementWon(comparison.baseline.at(-1))}`
         : hasAmount ? "0~10,000억원 사이의 금액을 입력해 주세요." : "비교 금액은 자산 대시보드에 저장되지 않습니다.";
       if (!canvas || !window.Chart) return;
       const labels = result.baseline.map((_, year) => year);
       const salesColor = chartColors.orange || "#d97706";
+      const bondSalesColor = chartColors.blue;
       const series = (label, points, color, axis = "y", comparison = false) => ({
         label, yAxisID: axis, data: points.map(value => value == null ? null : value / (axis === "ySales" ? 10000 : 100000000)),
         borderColor: color, backgroundColor: color, pointRadius: 0, borderWidth: 2, borderDash: comparison ? [6, 4] : []
@@ -148,10 +152,12 @@
           showLine: false, pointRadius: 6, pointHoverRadius: 7, pointBackgroundColor: chartColors.teal,
           pointBorderColor: chartColors.text || chartColors.muted, pointBorderWidth: 2, order: -1, clip: 8 }
       ];
+      if (result.bondSales.some(value => value >= 1)) datasets.push(series("연간 채권 매도액", result.bondSales, bondSalesColor, "ySales"));
       if (comparison) datasets.push(
         series("비교 실질 잔액", comparison.baseline, chartColors.teal, "y", true),
         series("비교 주식 매도액", comparison.stockSales, salesColor, "ySales", true)
       );
+      if (comparison?.bondSales.some(value => value >= 1)) datasets.push(series("비교 채권 매도액", comparison.bondSales, bondSalesColor, "ySales", true));
       const data = { labels, datasets };
       const options = {
         responsive: true, maintainAspectRatio: false, animation: false,
