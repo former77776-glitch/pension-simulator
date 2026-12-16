@@ -30,10 +30,22 @@
       return getInvestment(selectedInvestment.rowId, selectedInvestment.period);
     }
 
+    function isIrpFund(symbol) {
+      return /^(K55101EA4772|K55303DV8031)$/i.test(String(symbol || "").trim());
+    }
+
+    function holdingValue(holding) {
+      return toNumber(holding.shares) * toNumber(holding.price) / (isIrpFund(holding.symbol) ? 1000 : 1);
+    }
+
+    function storedHoldingPrice(price, symbol) {
+      return isIrpFund(symbol) ? price : Math.round(price);
+    }
+
     function stockValue(rowId, period = latestManagedPeriod()) {
       const data = getInvestment(rowId, period);
       if (!data || !Array.isArray(data.holdings)) return 0;
-      return data.holdings.reduce((sum, h) => sum + toNumber(h.shares) * toNumber(h.price), 0);
+      return data.holdings.reduce((sum, h) => sum + holdingValue(h), 0);
     }
 
     function goldItems(data) {
@@ -55,7 +67,7 @@
       const data = getInvestment(rowId, period);
       if (!data) return 0;
       if (data.type === "gold") return goldItems(data).reduce((sum, item) => sum + toNumber(item.quantity) * toNumber(item.price), 0);
-      if (data.type === "stock") return (data.holdings || []).reduce((sum, h) => sum + toNumber(h.shares) * toNumber(h.price), 0);
+      if (data.type === "stock") return (data.holdings || []).reduce((sum, h) => sum + holdingValue(h), 0);
       return 0;
     }
 
@@ -618,15 +630,15 @@
         <div class="holding-item">
           <div class="holding-item-top">
             <div class="holding-name">${escapeHtml(h.name || "이름 없는 종목")}</div>
-            <div class="money-cell">${compactWon(toNumber(h.shares) * toNumber(h.price))}</div>
+            <div class="money-cell">${compactWon(holdingValue(h))}</div>
           </div>
           <div class="holding-item-meta">
             <div class="holding-symbol">${escapeHtml([h.symbol, h.updatedAt].filter(Boolean).join(" · ") || "심볼/업데이트 정보 없음")}</div>
             <button type="button" data-delete="${index}">삭제</button>
           </div>
           <div class="holding-inputs">
-            <label>수량 <input class="num holding-edit" data-index="${index}" data-field="shares" value="${escapeHtml(h.shares)}"></label>
-            <label>현재가 <input class="num holding-edit" data-index="${index}" data-field="price" value="${escapeHtml(h.price)}"></label>
+            <label>${isIrpFund(h.symbol) ? "보유 좌수" : "수량"} <input class="num holding-edit" data-index="${index}" data-field="shares" value="${escapeHtml(h.shares)}"></label>
+            <label>${isIrpFund(h.symbol) ? "기준가 (원/1,000좌)" : "현재가"} <input class="num holding-edit" data-index="${index}" data-field="price" value="${escapeHtml(h.price)}"></label>
           </div>
         </div>
       `).join("");
@@ -770,7 +782,7 @@
         const data = await fetchPriceApi(`/api/close?symbol=${encodeURIComponent(symbol.trim())}`, signal);
         if (Number.isFinite(data.price)) return { price: data.price, date: data.date, source: `가격 API/${data.source || "close"}` };
       } catch (_error) {
-        if (signal?.aborted) throw _error;
+        if (signal?.aborted || isIrpFund(symbol)) throw _error;
         // 가격 API가 없으면 브라우저 직접 호출 경로로 이어간다.
       }
 
@@ -844,7 +856,7 @@
           }
           try {
             const quote = await withPriceDeadline(signal => fetchYahooClose(holding.symbol, signal));
-            holding.price = Math.round(quote.price);
+            holding.price = storedHoldingPrice(quote.price, holding.symbol);
             holding.updatedAt = quote.date;
             sources.add(quote.source);
             ok += 1;
@@ -1125,7 +1137,7 @@
       picked = { name: picked.name, symbol: picked.symbol };
       const shares = toNumber(sharesInput.value);
       if (shares <= 0) {
-        if (status) status.textContent = "주식 수를 입력해주세요. 기존 표 금액은 유지됩니다.";
+        if (status) status.textContent = "보유 수량을 입력해주세요. 기존 표 금액은 유지됩니다.";
         return;
       }
       let price = toNumber(priceInput.value);
@@ -1135,7 +1147,7 @@
         try {
           if (status) status.textContent = `${picked.name} 현재가 조회 중...`;
           const quote = await fetchYahooClose(picked.symbol);
-          price = Math.round(quote.price);
+          price = storedHoldingPrice(quote.price, picked.symbol);
           updatedAt = quote.date;
           source = quote.source;
         } catch (error) {
@@ -1163,7 +1175,7 @@
       priceInput.value = "";
       clearSearchResults();
       refreshAssetView();
-      if (status) status.textContent = `${periodLabel(selectedInvestment.period)} ${picked.name} ${shares.toLocaleString("ko-KR")}주 추가 및 자동 저장 완료`;
+      if (status) status.textContent = `${periodLabel(selectedInvestment.period)} ${picked.name} ${shares.toLocaleString("ko-KR")}${isIrpFund(picked.symbol) ? "좌" : "주"} 추가 및 자동 저장 완료`;
     }
 
     function exportAssetCsv() {

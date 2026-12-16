@@ -142,7 +142,8 @@ function labHoldingName(holding) {
 }
 
 function labQuoteLine(quantity, unit, price, updatedAt, current) {
-  const quote = toNumber(price) > 0 ? `${toNumber(price).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}원/${unit}` : "단가 미등록";
+  const quoteUnit = unit === "좌" ? "1,000좌" : unit;
+  const quote = toNumber(price) > 0 ? `${toNumber(price).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}원/${quoteUnit}` : "단가 미등록";
   const basis = `${current ? "최근 저장 단가" : "기록 단가"}${updatedAt ? ` · ${updatedAt}` : ""}`;
   return `<span class="lab-holding-meta"><span>${toNumber(quantity).toLocaleString("ko-KR", { maximumFractionDigits: 8 })}${unit}</span><span class="lab-quote" title="${escLab(basis)}">${quote}</span></span>`;
 }
@@ -157,7 +158,7 @@ function labTable(rows, edit, total, categories) {
     const group = `<tr class="lab-group-heading"><th scope="rowgroup" colspan="3"><i aria-hidden="true"></i>${escLab(category)} <small>${assets.length}개</small></th>${valuation(subtotal)}${edit ? "<td></td>" : ""}</tr>`;
     return `<tbody class="lab-asset-group">${group}${assets.map(row => {
     const holdings = [
-      ...row.holdings.map(item => ({ ...item, name: labHoldingName(item), quantity: item.shares, unit: "주" })),
+      ...row.holdings.map(item => ({ ...item, name: labHoldingName(item), quantity: item.shares, unit: isIrpFund(item.symbol) ? "좌" : "주" })),
       ...goldItems(row.investment).filter(item => /금|gold/i.test(item.kind || "금")).map(item =>
         ({ name: item.kind || "금", unit: "g", ...item }))
     ];
@@ -169,7 +170,7 @@ function labTable(rows, edit, total, categories) {
       <td class="lab-detail-cell">${inline ? quote(holdings[0]) : '<span class="lab-no-detail">–</span>'}</td>
       ${valuation(row.amount)}
       ${edit ? `<td class="lab-row-action"><button type="button" data-lab-edit="${escLab(row.id)}" aria-label="${escLab(row.name)} 수정">수정</button></td>` : ""}
-    </tr>${inline ? "" : holdings.map(item => `<tr class="lab-holding-row"><td class="lab-holding-name" colspan="2">${escLab(item.name)}</td><td class="lab-detail-cell">${quote(item)}</td>${valuation(toNumber(item.quantity) * toNumber(item.price))}${edit ? "<td></td>" : ""}</tr>`).join("")}`;
+    </tr>${inline ? "" : holdings.map(item => `<tr class="lab-holding-row"><td class="lab-holding-name" colspan="2">${escLab(item.name)}</td><td class="lab-detail-cell">${quote(item)}</td>${valuation(item.unit === "g" ? toNumber(item.quantity) * toNumber(item.price) : holdingValue(item))}${edit ? "<td></td>" : ""}</tr>`).join("")}`;
     }).join("")}</tbody>`;
   });
   return `<table class="lab-table"><thead><tr><th scope="col">자산명</th><th scope="col">분류</th><th scope="col">보유 상세</th><th scope="col" class="lab-money-heading">평가액</th><th scope="col" class="lab-money-heading">총자산 비중</th>${edit ? '<th scope="col" aria-label="관리"></th>' : ""}</tr></thead>${groups.join("")}</table>`;
@@ -182,6 +183,12 @@ function labDialog(markup) {
   dialog.showModal();
   dialog.querySelector("[data-close]").onclick = () => dialog.close();
   return dialog;
+}
+
+function setLabHoldingUnits(fields, symbol) {
+  const fund = isIrpFund(symbol);
+  fields.querySelector("[data-shares-label]").textContent = fund ? "보유 좌수" : "수량";
+  fields.querySelector("[data-price-label]").textContent = fund ? "기준가 (원/1,000좌)" : "단가 (원)";
 }
 
 function bindLabHoldingSearch(fields, onQuote) {
@@ -204,6 +211,7 @@ function bindLabHoldingSearch(fields, onQuote) {
         const selection = ++revision;
         name.value = candidate.name;
         symbol.value = candidate.symbol;
+        setLabHoldingUnits(fields, candidate.symbol);
         name.setCustomValidity("");
         results.replaceChildren();
         status.textContent = "단가 조회 중…";
@@ -212,7 +220,7 @@ function bindLabHoldingSearch(fields, onQuote) {
           const quote = await withPriceDeadline(signal => fetchYahooClose(candidate.symbol, signal));
           if (selection !== revision || !fields.isConnected) return;
           if (price.value === "") {
-            price.value = Math.round(quote.price);
+            price.value = storedHoldingPrice(quote.price, candidate.symbol);
             onQuote({ ...quote, price: Number(price.value), symbol: candidate.symbol.toUpperCase() });
           }
           status.textContent = "";
@@ -229,6 +237,7 @@ function bindLabHoldingSearch(fields, onQuote) {
     window.clearTimeout(timer);
     if (symbol.value) price.value = "";
     symbol.value = "";
+    setLabHoldingUnits(fields, "");
     onQuote(null);
     const query = name.value.trim();
     name.setCustomValidity(query ? "검색 결과에서 종목을 선택해 주세요." : "");
@@ -305,12 +314,13 @@ function editLabAsset(id) {
          <label>종목 코드<input data-stock="symbol" maxlength="40" required value="${escLab(holding.symbol)}"></label>`
       : `<div class="lab-stock-search"><label>종목명 검색<input data-stock="name" type="search" maxlength="100" autocomplete="off" required></label>
          <input data-stock="symbol" type="hidden"><small aria-live="polite"></small><div class="lab-stock-results"></div></div>`}
-      <label>수량<input data-stock="shares" type="number" min="0" step="any" required value="${holding ? toNumber(holding.shares) : ""}"></label>
-      <label>단가 (원)<input data-stock="price" type="number" min="0" step="any" required value="${holding ? toNumber(holding.price) : ""}"></label>
+      <label><span data-shares-label>수량</span><input data-stock="shares" type="number" min="0" step="any" required value="${holding ? toNumber(holding.shares) : ""}"></label>
+      <label><span data-price-label>단가 (원)</span><input data-stock="price" type="number" min="0" step="any" required value="${holding ? toNumber(holding.price) : ""}"></label>
       <button type="button" data-remove-holding>종목 삭제</button>`;
     holdingOriginals.set(fields, holding);
     stockFields.append(fields);
     if (!holding) bindLabHoldingSearch(fields, quote => holdingQuotes.set(fields, quote));
+    else setLabHoldingUnits(fields, holding.symbol);
     fields.querySelector("[data-remove-holding]").onclick = () => {
       fields.remove();
       if (!stockFields.childElementCount && originalHoldings.length) form.elements.amount.value = 0;
@@ -442,7 +452,7 @@ async function finalizeLabHistory(requestedPeriod) {
         item.price = quote.price;
         item.updatedAt = quote.date;
       }
-      row.amount = Math.round(row.holdings.reduce((sum, item) => sum + Number(item.shares) * item.price, 0));
+      row.amount = Math.round(row.holdings.reduce((sum, item) => sum + holdingValue(item), 0));
       if (row.investment) row.investment.holdings = row.holdings;
     }
     if (baseline !== labMetadata || labMetadata.snapshots[period]) throw new Error("기록이 갱신되었습니다. 다시 확인해 주세요.");

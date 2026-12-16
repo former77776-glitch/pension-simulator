@@ -15,6 +15,11 @@ HOST = "127.0.0.1"
 PORT = 8765
 TIMEOUT = 12
 
+IRP_FUNDS = {
+    "K55101EA4772": ("한국투자미국나스닥+ETF모으기증권투자신탁(주식-재간접형)(C-Re)", ("미국나스닥+ETF모으기", "나스닥ETF모으기", "나스닥+ETF모으기", "한국투자나스닥", "나스닥모으기")),
+    "K55303DV8031": ("마이다스기본적격TDF2050혼합자산자투자신탁C-Pe2", ("마이다스기본적격TDF2050", "마이다스TDF2050", "TDF2050")),
+}
+
 SYMBOL_ALIASES = {
     "삼성전자": {"name": "삼성전자", "symbol": "005930.KS"},
     "삼전": {"name": "삼성전자", "symbol": "005930.KS"},
@@ -49,6 +54,9 @@ def http_json(url: str, *, method: str = "GET", data: bytes | None = None, heade
 
 def yahoo_search(query: str):
     normalized = normalize_query(query)
+    for code, (name, aliases) in IRP_FUNDS.items():
+        if query.upper() == code or normalized in {normalize_query(name), *(normalize_query(alias) for alias in aliases)}:
+            return {"name": name, "symbol": code, "source": "irp-fund", "priceUnit": 1000}
     if normalized in SYMBOL_ALIASES:
         return {**SYMBOL_ALIASES[normalized], "source": "alias"}
     if re.fullmatch(r"\d{6}", query):
@@ -73,7 +81,42 @@ def yahoo_search(query: str):
     }
 
 
+def irp_fund_close(symbol: str, month: str = ""):
+    name, _ = IRP_FUNDS[symbol]
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    end = today
+    if month:
+        if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month) or month >= today.strftime("%Y-%m"):
+            raise ValueError("Invalid or unclosed month")
+        start = datetime.strptime(month, "%Y-%m").date()
+        end = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    url = f"https://stock.naver.com/api/fund/funds/{symbol}/prices/daily?" + urlencode({"date": end.isoformat(), "size": 10})
+    data = http_json(url, headers={"Referer": f"https://stock.naver.com/domestic/fund/{symbol}/total"}, timeout=6)
+    if not isinstance(data, dict) or data.get("fundCode") != symbol or not isinstance(data.get("prices"), list):
+        raise ValueError("Unexpected fund price response")
+    prices = []
+    for row in data["prices"]:
+        if not isinstance(row, dict):
+            continue
+        date = row.get("tradeDate", "")
+        price = str(row.get("basePrice", "")).replace(",", "")
+        if not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not re.fullmatch(r"\d+(?:\.\d+)?", price):
+            continue
+        try:
+            day = datetime.strptime(date, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if day <= end and (day.strftime("%Y-%m") == month if month else (today - day).days <= 10) and float(price) > 0:
+            prices.append((date, float(price)))
+    if not prices:
+        raise ValueError("No recent fund base price for the selected period")
+    date, price = max(prices)
+    return {"symbol": symbol, "name": name, "price": price, "date": date, "source": "naver-fund", "priceUnit": 1000}
+
+
 def yahoo_close(symbol: str):
+    if symbol.upper() in IRP_FUNDS:
+        return irp_fund_close(symbol.upper())
     if symbol.upper() in {"0080X0", "0080X0.KS"}:
         try:
             return pyony_etf_close("0080X0", "SOL 미국S&P500미국채혼합50")
@@ -98,6 +141,8 @@ def yahoo_close(symbol: str):
 
 
 def yahoo_month_end_close(symbol: str, month: str):
+    if symbol.upper() in IRP_FUNDS:
+        return irp_fund_close(symbol.upper(), month)
     if not re.fullmatch(r"[A-Za-z0-9.^=_-]{1,32}", symbol):
         raise ValueError("Invalid symbol")
     if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month):
