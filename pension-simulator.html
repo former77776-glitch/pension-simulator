@@ -318,7 +318,15 @@
           <h2>은퇴 계획</h2>
           <span class="retirement-period" id="retirementAssetPeriod">최신 자산 기준</span>
         </header>
-        <section class="retirement-summary" aria-label="목표 생활비 및 준비 자산">
+        <section class="life-answer" aria-live="polite">
+          <p id="lifeWhen"></p>
+          <h3 id="lifeRemaining"></h3>
+          <div class="life-pair"><span>지금 모은 돈 <b id="retirementCurrentAssets"></b></span><span>은퇴 목표 <b id="lifeNeed"></b></span></div>
+          <progress id="lifeProgress" max="100" aria-label="현재 은퇴 자금 준비율"></progress>
+          <div class="life-pair"><small id="retirementPensionIncluded"></small><b id="lifeReady"></b></div>
+          <p id="lifeDelta"></p>
+        </section>
+        <section class="life-simple" aria-label="우리 집 은퇴 목표">
           <div class="card retirement-metric retirement-target-card">
             <label for="retirementMonthlyTarget">목표 월 생활비</label>
             <div class="retirement-target-input"><input id="retirementMonthlyTarget" inputmode="numeric" value="10,000,000"><span>원/월</span></div>
@@ -328,32 +336,24 @@
               <button type="button" data-retirement-target="10000000">1,000만</button>
             </div>
           </div>
-          <div class="card retirement-metric retirement-current-card">
-            <small class="retirement-metric-kind">자산 대시보드 · 최신 월</small>
-            <span>현재 투자 가능 자산</span>
-            <strong id="retirementCurrentAssets">-</strong>
-            <small id="retirementPensionIncluded">현금 + 주식 + 금 + 연금</small>
-          </div>
-          <div class="card retirement-metric retirement-required-card">
-            <small class="retirement-metric-kind" id="lifeWhen"></small>
-            <span>은퇴 시 필요 금액</span>
-            <strong id="lifeNeed">-</strong>
-            <small id="lifeDelta"></small>
-          </div>
+          <div class="life-fields" id="lifeBasic"></div>
         </section>
-
-        <section class="life-planner">
+        <details class="life-planner">
+          <summary>계산 조건과 투자 비중 바꾸기</summary>
           <div class="life-fields" id="lifeFields"></div>
           <p id="lifeAccounts"></p>
+          <div id="lifeInvestment"></div>
+          <div class="life-fields" id="lifeAdvanced"></div>
+        </details>
+        <details class="life-planner" id="lifeAnalysis">
+          <summary>나이별 잔액과 은퇴 가능성 자세히 보기</summary>
           <div class="life-metrics" id="lifeMetrics"></div>
-          <progress id="lifeProgress" max="100" aria-label="예상 은퇴 자금 준비율"></progress>
           <p id="lifeStatus" role="status"></p>
           <div class="retirement-head"><h3>생애 금융자산 추이</h3><select id="lifeScale" aria-label="금액 기준"><option value="real">현재 가치</option><option value="nominal">명목 가치</option></select></div>
           <p id="lifeTimeline"></p>
           <div class="retirement-chart-box"><canvas id="lifeGraph" aria-label="나이별 잔액과 연간 매도액"></canvas></div>
           <p id="lifeOdds"></p>
-          <details><summary>모의실험 가정 및 계좌별 설정</summary>
-            <div class="life-fields" id="lifeAdvanced"></div>
+          <details><summary>계산 방법과 가정</summary>
             <p>1992년생 · 연도 기준 나이. 연말 추가 투자금과 생활비는 현재 가치 기준입니다. 은퇴 전 두 계좌에 동일한 순수익률을 적용하고 연금 개시 전에는 일반계좌만 인출합니다. 연동한 국민연금은 연금 탭의 지연 가산 후 금액을 개시 시점 명목액으로 보고 이후 해당 증가율을 적용합니다. 근로 중 수령분은 제외합니다.</p>
             <p>모의실험 2,000회 · 은퇴 전 전체 수익률과 은퇴 후 주가 상승률에 독립적인 연간 정규 변동을 적용합니다(최저 -100%). 단기채·배당률·물가는 고정합니다. 같은 난수로 비교하며 실제 성공을 보장하지 않습니다. 음영은 전체 경로의 10~90백분위입니다. 인출세·건보료·환율·거래 비용은 제외합니다.</p>
           </details>
@@ -362,7 +362,8 @@
           <div id="lifeScenarios"></div>
           <p>은퇴 가능 나이는 기대수명까지 매년 생활비를 충당하는 가장 이른 나이입니다. 원금 보존은 마지막 실질 잔액이 은퇴 시점 이상인 조건입니다. 금액은 현재 구매력 기준입니다.</p>
           <details><summary>연도별 계좌와 생활비 (현재 가치)</summary><div id="lifeRows"></div></details>
-        </section>
+        </details>
+        <details class="life-planner"><summary>은퇴 첫해 생활비는 어디서 나올까?</summary>
         <section class="retirement-planning-grid">
           <section aria-labelledby="retirementInputsTitle">
             <h3 id="retirementInputsTitle">투자 비중 및 수익 가정</h3>
@@ -390,7 +391,8 @@
             <strong id="retirementSaleCheck" role="status"></strong>
           </section>
         </section>
-        <details class="life-legacy"><summary>기존 30년 비교 · 지금 은퇴하고 모든 계좌를 사용한다면</summary>
+        </details>
+        <details class="life-legacy"><summary>지금 은퇴한다면? 30년 비교</summary>
         <section class="card retirement-chart-card">
           <p>국민연금 제외 · 실질 원금 유지 필요액 <strong id="retirementRequiredAssets"></strong> · <span id="retirementAdditionalAssets"></span></p>
           <h3 class="chart-title">인출 후 실질 잔액과 연간 매도액</h3>

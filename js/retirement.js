@@ -100,8 +100,7 @@
       const set = (id, value) => { document.getElementById(id).textContent = value; };
       const monthly = value => `${retirementWon(value / 12)}/월`;
       set("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
-      set("retirementCurrentAssets", retirementWon(result.currentAssets));
-      set("retirementPensionIncluded", `연금 ${retirementWon(assets.pension)} 포함`);
+      set("retirementPensionIncluded", `연금 ${retirementWon(assets.pension)} 포함 · 집 제외`);
       set("retirementRequiredAssets", retirementWon(result.requiredAssets));
       set("retirementAdditionalAssets", result.requiredAssets == null ? "실질 원금을 유지하며 인출할 수 없음" :
         result.requiredAssets > result.currentAssets ? `${retirementWon(result.requiredAssets - result.currentAssets)} 추가 필요` : "현재 자산으로 목표 충족");

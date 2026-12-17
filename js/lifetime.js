@@ -1,8 +1,8 @@
 const lifeAge = new Date().getFullYear() - 1992;
 const lifeControls = {
-  retireAge: ["목표 은퇴 나이", 55, lifeAge, 99],
+  retireAge: ["몇 살에 은퇴할까요?", 55, lifeAge, 99],
   endAge: ["기대수명 (세)", 95, lifeAge + 1, 110],
-  savings: ["연 추가 투자 (만원)", 0, 0, 1000000],
+  savings: ["매년 모을 돈 (만원)", 0, 0, 1000000],
   preReturn: ["은퇴 전 순수익률 (%)", 5, -50, 50],
   pensionAge: ["연금계좌 개시 (세)", 55, 50, 90],
   useNational: ["국민연금", 0, 0, 1],
@@ -33,6 +33,8 @@ function syncLifeInputs() {
 }
 
 function bindLife() {
+  lifeEl("lifeInvestment").append(lifeEl("retirementInputsTitle").parentElement);
+  lifeEl("lifeAnalysis").ontoggle = renderRetirementPlan;
   for (const [key, [label, , min, max]] of Object.entries(lifeControls)) {
     const field = document.createElement("label");
     field.textContent = label;
@@ -41,7 +43,9 @@ function bindLife() {
     else Object.assign(input, { type: "number", min, max, step: key.endsWith("Age") ? 1 : "any" });
     input.id = "life-" + key;
     field.append(input);
-    lifeEl(["preVol","stockVol","pensionSavings"].includes(key) ? "lifeAdvanced" : "lifeFields").append(field);
+    const group = ["retireAge","savings"].includes(key) ? "lifeBasic" :
+      ["preVol","stockVol","pensionSavings"].includes(key) ? "lifeAdvanced" : "lifeFields";
+    lifeEl(group).append(field);
     input.onchange = () => {
       if (input.value && input.validity.valid) {
         retirementPlanState = normalizeRetirementPlan({...retirementPlanState, [key]: +input.value});
@@ -207,16 +211,27 @@ function renderLife(result, assets) {
   const money=retirementWon;
   const ageText=age=>age==null?"기간 내 불가":age+"세";
   const set=(id,value)=>lifeEl("life"+id).textContent=value;
-  set("When",p.retireAge+"세 은퇴 · 현재 가치");
-  set("Need",money(minimum));
-  set("Delta",money(Math.abs(path.start-minimum))+(path.start>=minimum?" 여유":" 부족"));
+  const wonText = value => value < 1 ? "0원" : value < 10000 ? "1만원 미만" :
+    value < 1e8 ? Math.round(value/10000).toLocaleString("ko-KR")+"만원" :
+    (value/1e8).toLocaleString("ko-KR",{maximumFractionDigits:2})+"억원";
+  const remaining = minimum - assets.total;
+  set("When",p.retireAge+"세에 은퇴해 "+p.endAge+"세가 될 때까지 매달 "+wonText(p.monthlyTarget)+"을 쓰려면");
+  set("Need",wonText(minimum));
+  lifeEl("retirementCurrentAssets").textContent=wonText(assets.total);
+  set("Remaining",remaining >= 1 ? "목표까지 "+wonText(remaining)+" 남았어요" : "지금 모은 돈이 목표에 도달했어요");
+  const ready = minimum ? Math.min(100,assets.total/minimum*100) : 100;
+  lifeEl("lifeProgress").value=ready;
+  set("Ready",Math.floor(ready)+"% 준비");
+  const forecast=p.retireAge===lifeAge?"지금 은퇴하면":(p.savings?"매년 "+wonText(p.savings*10000)+"씩 모으면":"추가 저축 없이")+" "+p.retireAge+"세 예상 자산은 "+wonText(path.start)+".";
+  set("Delta",forecast+" "+(path.gap==null?"예상 수익률대로라면 생활비를 충당할 수 있어요.":
+    path.gap<p.pensionAge?"연금계좌를 쓰기 전 "+path.gap+"세부터 생활비가 부족해요.":
+    "예상 수익을 반영해도 은퇴할 때 "+wonText(Math.max(0,minimum-path.start))+" 더 필요해요."));
   set("Accounts",`현재 ${lifeAge}세 · 일반 ${money(assets.total-assets.pension)} / 연금 ${money(assets.pension)} · ${p.useNational?npsAge+"세부터 국민연금 연 "+money(selectedNationalPensionAnnual(sim))+" (개시 시점)":"국민연금 미반영"}`);
   lifeEl("lifeMetrics").innerHTML=[
     ["은퇴 시 예상 자산",money(path.start)],["원금 보존 필요액",money(preserve)],
     ["은퇴 가능 나이",ageText(earliest)],["원금 보존 가능",ageText(preserveAge)],["생활비 충당 확률","계산 중"]
   ].map(([label,value])=>`<div>${label}<strong>${value}</strong></div>`).join("");
   const progress=minimum?Math.min(100,path.start/minimum*100):100;
-  lifeEl("lifeProgress").value=progress;
   set("Status",`예상 준비율 ${progress.toFixed(1)}% · ${path.gap==null?p.endAge+"세 도달까지 생활비 충당":path.gap+"세 첫 생활비 부족"}`+
     (bridge>0?` · 연금 개시 전 일반계좌 필요액 ${money(bridge)}`:""));
   const empty=path.rows.find(r=>r.age>p.retireAge&&r.total<1);
@@ -230,7 +245,7 @@ function renderLife(result, assets) {
     scenarios.map(({plan,path,earliest},i)=>[["보수","기준","낙관"][i],money(plan.savings*10000),ageText(earliest),money(path.start),path.gap?ageText(path.gap):"없음",money(path.end)]));
   table("lifeRows",["연초","총액","일반·개시 계좌","미개시 연금","국민연금","매도","부족"],
     path.rows.map(r=>[ageText(r.age),...[r.total,r.free,r.locked,r.national,r.sales,r.gap].map(money)]));
-  if(lifeEl("retirementPanel").classList.contains("active")){
+  if(lifeEl("retirementPanel").classList.contains("active") && lifeEl("lifeAnalysis").open){
     set("Odds","모의실험 계산 중");
     lifeTimer=setTimeout(()=>{
       const {success,preserved,samples}=simulateLife(p,assets);
