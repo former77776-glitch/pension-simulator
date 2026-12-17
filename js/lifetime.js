@@ -134,21 +134,29 @@ function drawLife(p, path) {
       }]
     },
     plugins: [{id:"retireAge", afterDatasetsDraw({ctx,chartArea,scales}) {
-      const x = scales.x.getPixelForValue(p.retireAge - lifeAge);
-      const right = x > chartArea.right - 75;
       ctx.save();
-      ctx.setLineDash([4,4]);
-      ctx.strokeStyle = ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(x,chartArea.top);
-      ctx.lineTo(x,chartArea.bottom);
-      ctx.stroke();
-      ctx.textAlign = right ? "right" : "left";
-      ctx.fillText(p.retireAge + "세 은퇴",x + (right ? -5 : 5),chartArea.top - 8);
+      ctx.font = "600 11px sans-serif";
+      ctx.textAlign = "left";
+      const marker = (age, label, ink, offset) => {
+        if (age < lifeAge || age > p.endAge) return;
+        const x = scales.x.getPixelForValue(age - lifeAge);
+        ctx.setLineDash([4,4]);
+        ctx.strokeStyle = ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.moveTo(x,chartArea.top);
+        ctx.lineTo(x,chartArea.bottom);
+        ctx.stroke();
+        const width = ctx.measureText(label).width;
+        const left = Math.max(chartArea.left, Math.min(x - width / 2, chartArea.right - width));
+        ctx.fillText(label, left, chartArea.top - offset, chartArea.width);
+      };
+      marker(p.retireAge, p.retireAge + "세 은퇴", color, 23);
+      const pensionColor = document.documentElement.dataset.theme === "light" ? "#5741ae" : "#c4b5fd";
+      marker(p.npsAge, p.npsAge + "세 국민연금" + (p.useNational ? " 수령 시작" : " (미반영)"), pensionColor, 7);
       ctx.restore();
     }}],
     options: {
-      responsive:true, maintainAspectRatio:false, animation:false, layout:{padding:{top:24}},
+      responsive:true, maintainAspectRatio:false, animation:false, layout:{padding:{top:40}},
       interaction:{mode:"index",intersect:false},
       plugins:{legend:{position:"bottom",labels:{color,boxWidth:14,boxHeight:3,padding:10}},datalabels:{display:false},
         tooltip:{callbacks:{label:item=>item.dataset.yAxisID==="sales"

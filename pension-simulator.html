@@ -344,8 +344,8 @@
           <div class="retirement-chart-box"><canvas id="lifeGraph" aria-label="왼쪽은 연초 금융자산 잔액, 오른쪽은 연간 주식과 채권 매도액 합계"></canvas></div>
           <p id="lifeTimeline"></p>
         </section>
-        <details class="life-planner">
-          <summary>계산 조건 바꾸기</summary>
+        <section class="life-planner">
+          <h3>계산 조건 바꾸기</h3>
           <div class="life-fields" id="lifeFields"></div>
             <div class="retirement-weight-labels"><span id="retirementBondLabel">미국 단기채 50%</span><span id="retirementSp500Label">S&amp;P 500 50%</span></div>
             <input class="retirement-slider" type="range" id="retirementBondWeight" min="0" max="100" value="50" aria-label="미국 단기채 ETF 비중">
@@ -355,7 +355,7 @@
               <label>배당·분배금 가정 세율<input id="retirementDistributionTax" type="number" min="0" max="60" step="any" value="15.4"><span>%</span></label>
             </div>
           <p>미국 단기채 분배금 연 3.94%, 주식 배당 연 1.1% 가정입니다. 국민연금 연동 시 연금 탭의 개시 나이와 금액을 사용합니다.</p>
-        </details>
+        </section>
       </div>
     </section>
 
