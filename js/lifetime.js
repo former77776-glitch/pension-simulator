@@ -170,6 +170,14 @@ function drawLife(p, path) {
   });
 }
 
+function earliestRetirementAge(p, assets) {
+  const last = Math.min(p.endAge - 1, lifeControls.retireAge[3]);
+  for (let age = lifeAge; age <= last; age++) {
+    if (lifetimePath(p, assets, age).gap == null) return age;
+  }
+  return null;
+}
+
 function renderLife(result, assets) {
   const sim = readSimInputs();
   const npsAge = Math.round(sim.national_pension_start_age);
@@ -181,6 +189,9 @@ function renderLife(result, assets) {
   const path = lifetimePath(p,assets);
   const {minimum}=lifeThresholds(p,path);
   const set=(id,value)=>lifeEl("life"+id).textContent=value;
+  const earliest = earliestRetirementAge(p, assets);
+  set("Earliest", earliest == null ? "기간 내 불가" :
+    earliest === lifeAge ? "지금 (" + lifeAge + "세)" : earliest + "세 · " + (earliest - lifeAge) + "년 후");
   const wonText = value => value < 1 ? "0원" : value < 10000 ? "1만원 미만" :
     value < 1e8 ? Math.round(value/10000).toLocaleString("ko-KR")+"만원" :
     (value/1e8).toLocaleString("ko-KR",{maximumFractionDigits:2})+"억원";

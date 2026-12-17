@@ -204,6 +204,8 @@ body { background: var(--lab-bg); }
 .life-metrics div:last-child strong { color: var(--lab-accent, #129b90); }
 .life-answer { padding:24px; background:color-mix(in srgb,#149e94 7%,var(--lab-panel)); border:1px solid var(--lab-border); border-radius:8px; word-break:keep-all; overflow-wrap:anywhere; }
 .life-answer p { font-size:15px; line-height:1.65; margin:0; }
+.life-earliest { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid var(--lab-border); font-weight:600; }
+#lifeEarliest { color:var(--lab-teal); font-size:24px; }
 .life-answer h3 { font-size:32px; line-height:1.35; margin:8px 0 24px; }
 .life-pair, .life-simple { display:flex; gap:12px; justify-content:space-between; align-items:center; }
 .life-pair { font-size:13px; color:var(--lab-muted); }
