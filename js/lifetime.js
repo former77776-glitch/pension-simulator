@@ -11,7 +11,7 @@ const lifeControls = {
   stockVol: ["은퇴 후 주가 변동성 (%)", 18, 0, 100]
 };
 const lifeEl = id => document.getElementById(id);
-let lifeChart, lifeTimer;
+let lifeChart;
 
 function normalizeLife(value) {
   const plan = {};
@@ -33,9 +33,8 @@ function syncLifeInputs() {
 }
 
 function bindLife() {
-  lifeEl("lifeInvestment").append(lifeEl("retirementInputsTitle").parentElement);
-  lifeEl("lifeAnalysis").ontoggle = renderRetirementPlan;
   for (const [key, [label, , min, max]] of Object.entries(lifeControls)) {
+    if (key === "preVol" || key === "stockVol") continue;
     const field = document.createElement("label");
     field.textContent = label;
     const input = document.createElement(key === "useNational" ? "select" : "input");
@@ -43,8 +42,7 @@ function bindLife() {
     else Object.assign(input, { type: "number", min, max, step: key.endsWith("Age") ? 1 : "any" });
     input.id = "life-" + key;
     field.append(input);
-    const group = ["retireAge","savings"].includes(key) ? "lifeBasic" :
-      ["preVol","stockVol","pensionSavings"].includes(key) ? "lifeAdvanced" : "lifeFields";
+    const group = ["retireAge","savings"].includes(key) ? "lifeBasic" : "lifeFields";
     lifeEl(group).append(field);
     input.onchange = () => {
       if (input.value && input.validity.valid) {
@@ -55,14 +53,10 @@ function bindLife() {
       syncLifeInputs();
     };
   }
-  lifeEl("lifeScale").onchange = renderRetirementPlan;
-  document.querySelector(".life-legacy").ontoggle = event => {
-    if (event.target.open) renderRetirementTargetChart();
-  };
 }
 
 // All balances and flows are in today's won. Age denotes the start of each year.
-function lifetimePath(p, assets, retire = p.retireAge, shock = null) {
+function lifetimePath(p, assets, retire = p.retireAge) {
   let locked = assets.pension, free = assets.total - locked;
   let gap = null, start, first, change;
   const rows = [];
@@ -74,15 +68,14 @@ function lifetimePath(p, assets, retire = p.retireAge, shock = null) {
     const row = { age, total, free, locked, sales: 0, national: 0, gap: 0 };
     rows.push(row);
     if (age === p.endAge) break;
-    const noise = shock ? shock() : 0;
     if (age < retire) {
-      const factor = Math.max(0, 1 + (p.preReturn + noise * p.preVol) / 100) / inflation;
+      const factor = Math.max(0, 1 + p.preReturn / 100) / inflation;
       locked = locked * factor + p.pensionSavings * 10000;
       free = free * factor + (p.savings - p.pensionSavings) * 10000;
       continue;
     }
     if (age === retire) start = total;
-    const growth = Math.max(-1, (p.stockGrowth + noise * p.stockVol) / 100);
+    const growth = Math.max(-1, p.stockGrowth / 100);
     const national = p.national[age];
     const target = p.monthlyTarget * 12 - national;
     const cash = retirementYear(free, Math.max(0, target), weight, growth, tax);
@@ -117,87 +110,51 @@ function lifeThresholds(p, path) {
   return { minimum, preserve, bridge };
 }
 
-function lifeScenario(p, assets, direction) {
-  const scale = 1 + direction * .2;
-  const plan = {...p, savings: p.savings * scale, pensionSavings: p.pensionSavings * scale,
-    preReturn: p.preReturn + direction * 2, stockGrowth: p.stockGrowth + direction * 2};
-  const path = lifetimePath(plan, assets);
-  let earliest = null, preserveAge = null;
-  for (let age = lifeAge; age < p.endAge; age++) {
-    const trial = lifetimePath(plan, assets, age);
-    if (trial.gap == null) {
-      earliest ??= age;
-      if (trial.end >= trial.start - 1) { preserveAge = age; break; }
-    }
-  }
-  return {plan, path, earliest, preserveAge};
-}
-
-function simulateLife(p, assets) {
-  let seed = 202612, success = 0, preserved = 0;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
-  const samples = Array.from({length:p.endAge - lifeAge + 1}, () => new Float64Array(2000));
-  for (let i = 0; i < 2000; i++) {
-    const path = lifetimePath(p, assets, p.retireAge, normal);
-    if (path.gap == null) {
-      success++;
-      if (path.end >= path.start - 1) preserved++;
-    }
-    path.rows.forEach((row, j) => samples[j][i] = row.total);
-  }
-  samples.forEach(values => values.sort());
-  return { success: (success / 20).toFixed(1), preserved: (preserved / 20).toFixed(1), samples };
-}
-
-function drawLife(p, path, samples) {
+function drawLife(p, path) {
   if (!window.Chart) return;
-  const rows = path.rows;
-  const nominal = lifeEl("lifeScale").value === "nominal";
-  const scale = i => nominal ? (1 + p.inflation / 100) ** i : 1;
-  const color = getComputedStyle(lifeEl("lifeGraph")).getPropertyValue("--lab-muted").trim() || "#8793a4";
-  const events = new Map([[p.retireAge,"은퇴"],[p.pensionAge,"연금"]]);
-  if (p.useNational) events.set(p.npsAge,"국민연금");
-  if (path.gap) events.set(path.gap,"부족");
-  const depleted = rows.find(r => r.age > p.retireAge && r.total < 1);
-  if (depleted) events.set(depleted.age,"소진");
-  const datasets = [
-    {label:"금융자산", data:rows.map((r,i)=>r.total*scale(i)/1e8), borderColor:"#13b8a6", borderWidth:2.5,
-      pointRadius:rows.map(r=>events.has(r.age)||r.age===lifeAge?4:0)},
-    {label:"주식+채권 매도액",yAxisID:"sales",data:rows.map((r,i)=>r.age<p.retireAge||r.age===p.endAge?null:r.sales*scale(i)/1e4),borderColor:"#e89b42"},
-    ...[199,1799].map((index,i)=>({label:i?"90%":"10%",data:samples.map((s,j)=>s[index]*scale(j)/1e8),
-      fill:i?"-1":false,backgroundColor:"rgba(54,150,205,.16)",borderWidth:0}))
-  ];
+  const canvas = lifeEl("lifeGraph");
+  const color = getComputedStyle(canvas).getPropertyValue("--lab-muted").trim() || "#8793a4";
+  const ages = path.rows.map(row => row.age);
   lifeChart?.destroy();
-  lifeChart = new Chart(lifeEl("lifeGraph"), {type:"line", data:{labels:rows.map(r=>r.age+"세"),datasets},
-    plugins:[{id:"ageMarkers",afterDatasetsDraw(chart){
-      const {ctx,chartArea,scales}=chart;
+  lifeChart = new Chart(canvas, {
+    type: "line",
+    data: {
+      labels: ages.map(age => age + "세"),
+      datasets: [{
+        label: "예상 잔액",
+        data: path.rows.map(row => row.total / 1e8),
+        borderColor: "#149e94", backgroundColor: "rgba(20,158,148,.10)", fill: true,
+        borderWidth: 2.5, pointRadius: ages.map(age => [lifeAge,p.retireAge,p.endAge].includes(age) ? 4 : 0)
+      }]
+    },
+    plugins: [{id:"retireAge", afterDatasetsDraw({ctx,chartArea,scales}) {
+      const x = scales.x.getPixelForValue(p.retireAge - lifeAge);
+      const right = x > chartArea.right - 75;
       ctx.save();
-      ctx.setLineDash([3,4]);
-      for(const [age,label] of events){
-        if(age<lifeAge||age>p.endAge) continue;
-        const x=scales.x.getPixelForValue(age-lifeAge);
-        ctx.strokeStyle=["부족","소진"].includes(label)?"#ec6565":color;
-        ctx.beginPath();ctx.moveTo(x,chartArea.top);ctx.lineTo(x,chartArea.bottom);ctx.stroke();
-        const lane = ["은퇴","연금","국민연금","부족","소진"].indexOf(label);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.textAlign = x > chartArea.right - 50 ? "right" : "left";
-        ctx.fillText(label, x + (ctx.textAlign === "right" ? -3 : 3), chartArea.top + 12 + lane * 14);
-      }
+      ctx.setLineDash([4,4]);
+      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x,chartArea.top);
+      ctx.lineTo(x,chartArea.bottom);
+      ctx.stroke();
+      ctx.textAlign = right ? "right" : "left";
+      ctx.fillText(p.retireAge + "세 은퇴",x + (right ? -5 : 5),chartArea.top - 8);
       ctx.restore();
     }}],
-    options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
-      elements:{point:{radius:0}},plugins:{datalabels:{display:false},
-        legend:{labels:{color,boxWidth:14,filter:item=>item.datasetIndex<2}},
-        tooltip:{callbacks:{label:item=>item.dataset.label+": "+retirementWon(item.parsed.y*(item.datasetIndex===1?1e4:1e8))}}},
-      scales:{x:{grid:{display:false},ticks:{color,maxRotation:0,maxTicksLimit:window.innerWidth<600?4:10}},
-        y:{beginAtZero:true,ticks:{color,maxTicksLimit:6,callback:v=>+v.toFixed(2)+"억"}},
-        sales:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color,maxTicksLimit:5,callback:v=>Math.round(v)+"만"}}}
-    }});
+    options: {
+      responsive:true, maintainAspectRatio:false, animation:false, layout:{padding:{top:24}},
+      interaction:{mode:"index",intersect:false},
+      plugins:{legend:{display:false},datalabels:{display:false},
+        tooltip:{callbacks:{label:item=>"잔액 "+retirementWon(path.rows[item.dataIndex].total)}}},
+      scales:{
+        x:{grid:{display:false},ticks:{color,maxRotation:0,maxTicksLimit:window.innerWidth<600?5:10}},
+        y:{beginAtZero:true,ticks:{color,maxTicksLimit:5,callback:v=>+v.toFixed(2)+"억"}}
+      }
+    }
+  });
 }
 
 function renderLife(result, assets) {
-  clearTimeout(lifeTimer);
   const sim = readSimInputs();
   const npsAge = Math.round(sim.national_pension_start_age);
   const p = {...result,npsAge,national:[]};
@@ -205,11 +162,8 @@ function renderLife(result, assets) {
     p.national[age] = p.useNational && age>=npsAge ?
       selectedNationalPensionAnnual(sim)*(1+sim.national_pension_growth)**(age-npsAge)/(1+p.inflation/100)**(age-lifeAge) : 0;
   }
-  const scenarios = [-1,0,1].map(d=>lifeScenario(p,assets,d));
-  const {path,earliest,preserveAge}=scenarios[1];
-  const {minimum,preserve,bridge}=lifeThresholds(p,path);
-  const money=retirementWon;
-  const ageText=age=>age==null?"기간 내 불가":age+"세";
+  const path = lifetimePath(p,assets);
+  const {minimum}=lifeThresholds(p,path);
   const set=(id,value)=>lifeEl("life"+id).textContent=value;
   const wonText = value => value < 1 ? "0원" : value < 10000 ? "1만원 미만" :
     value < 1e8 ? Math.round(value/10000).toLocaleString("ko-KR")+"만원" :
@@ -222,38 +176,17 @@ function renderLife(result, assets) {
   const ready = minimum ? Math.min(100,assets.total/minimum*100) : 100;
   lifeEl("lifeProgress").value=ready;
   set("Ready",Math.floor(ready)+"% 준비");
-  const forecast=p.retireAge===lifeAge?"지금 은퇴하면":(p.savings?"매년 "+wonText(p.savings*10000)+"씩 모으면":"추가 저축 없이")+" "+p.retireAge+"세 예상 자산은 "+wonText(path.start)+".";
+  const forecast=p.retireAge===lifeAge?"":(p.savings?"매년 "+wonText(p.savings*10000)+"씩 모으면":"추가 저축 없이")+" "+p.retireAge+"세 예상 자산은 "+wonText(path.start)+".";
   set("Delta",forecast+" "+(path.gap==null?"예상 수익률대로라면 생활비를 충당할 수 있어요.":
-    path.gap<p.pensionAge?"연금계좌를 쓰기 전 "+path.gap+"세부터 생활비가 부족해요.":
+    path.gap<p.pensionAge?"연금을 받기 전까지 쓸 돈이 부족해요.":
     "예상 수익을 반영해도 은퇴할 때 "+wonText(Math.max(0,minimum-path.start))+" 더 필요해요."));
-  set("Accounts",`현재 ${lifeAge}세 · 일반 ${money(assets.total-assets.pension)} / 연금 ${money(assets.pension)} · ${p.useNational?npsAge+"세부터 국민연금 연 "+money(selectedNationalPensionAnnual(sim))+" (개시 시점)":"국민연금 미반영"}`);
-  lifeEl("lifeMetrics").innerHTML=[
-    ["은퇴 시 예상 자산",money(path.start)],["원금 보존 필요액",money(preserve)],
-    ["은퇴 가능 나이",ageText(earliest)],["원금 보존 가능",ageText(preserveAge)],["생활비 충당 확률","계산 중"]
-  ].map(([label,value])=>`<div>${label}<strong>${value}</strong></div>`).join("");
-  const progress=minimum?Math.min(100,path.start/minimum*100):100;
-  set("Status",`예상 준비율 ${progress.toFixed(1)}% · ${path.gap==null?p.endAge+"세 도달까지 생활비 충당":path.gap+"세 첫 생활비 부족"}`+
-    (bridge>0?` · 연금 개시 전 일반계좌 필요액 ${money(bridge)}`:""));
-  const empty=path.rows.find(r=>r.age>p.retireAge&&r.total<1);
-  set("Timeline",`${p.retireAge}세 은퇴 · ${p.pensionAge}세 연금계좌`+(p.useNational?" · "+npsAge+"세 국민연금":"")+
-    (empty?" · "+empty.age+"세 잔액 소진":"") + " · 연초 잔액 / 연간 매도액");
-  function table(id, headings, rows) {
-    lifeEl(id).innerHTML="<table><thead><tr>"+headings.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+
-      rows.map(row=>"<tr>"+row.map(v=>"<td>"+v+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+  set("Start",p.retireAge+"세 은퇴 시");
+  set("End",p.endAge+"세 잔액");
+  for (const [id, amount] of [["lifeStart",path.start],["lifeEnd",path.end]]) {
+    const value = document.createElement("b");
+    value.textContent = wonText(amount);
+    lifeEl(id).append(value);
   }
-  table("lifeScenarios",["가정","연 투자","은퇴 가능","은퇴 시 자산","첫 부족","최종 잔액"],
-    scenarios.map(({plan,path,earliest},i)=>[["보수","기준","낙관"][i],money(plan.savings*10000),ageText(earliest),money(path.start),path.gap?ageText(path.gap):"없음",money(path.end)]));
-  table("lifeRows",["연초","총액","일반·개시 계좌","미개시 연금","국민연금","매도","부족"],
-    path.rows.map(r=>[ageText(r.age),...[r.total,r.free,r.locked,r.national,r.sales,r.gap].map(money)]));
-  if(lifeEl("retirementPanel").classList.contains("active") && lifeEl("lifeAnalysis").open){
-    set("Odds","모의실험 계산 중");
-    lifeTimer=setTimeout(()=>{
-      const {success,preserved,samples}=simulateLife(p,assets);
-      lifeEl("lifeMetrics").querySelector("div:last-child strong").textContent=success+"%";
-      const end=samples.at(-1);
-      set("Odds",`2,000회 중 생활비 충당 ${success}% · 원금까지 보존 ${preserved}% · 최종 실질 잔액 하위 10% / 중앙 / 상위 10%: ${[199,999,1799].map(i=>money(end[i])).join(" / ")}`);
-      drawLife(p,path,samples);
-    },180);
-  }
-  return path;
+  set("Timeline", (path.gap == null ? "" : path.gap+"세부터 생활비가 부족할 수 있어요. ")+"물가 상승을 반영해 오늘의 돈으로 표시했어요.");
+  if (lifeEl("retirementPanel").classList.contains("active")) drawLife(p,path);
 }

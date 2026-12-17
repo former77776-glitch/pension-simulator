@@ -27,7 +27,7 @@
         const { p, labels, sell, keep } = housePlanRoadmap();
         renderHousePlanChart(labels, p.scenario === "keep" ? keep : sell);
       }
-      if (active === "retirementPanel") renderRetirementTargetChart();
+      if (active === "retirementPanel") renderRetirementPlan();
     }));
   });
 })();
