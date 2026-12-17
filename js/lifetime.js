@@ -151,8 +151,7 @@ function drawLife(p, path) {
         ctx.fillText(label, left, chartArea.top - offset, chartArea.width);
       };
       marker(p.retireAge, p.retireAge + "세 은퇴", color, 23);
-      const pensionColor = document.documentElement.dataset.theme === "light" ? "#5741ae" : "#c4b5fd";
-      marker(p.npsAge, p.npsAge + "세 국민연금" + (p.useNational ? " 수령 시작" : " (미반영)"), pensionColor, 7);
+      marker(p.npsAge, p.npsAge + "세 국민연금" + (p.useNational ? " 수령 시작" : " (미반영)"), color, 7);
       ctx.restore();
     }}],
     options: {
