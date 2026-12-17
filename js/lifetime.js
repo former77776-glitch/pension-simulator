@@ -113,7 +113,8 @@ function lifeThresholds(p, path) {
 function drawLife(p, path) {
   if (!window.Chart) return;
   const canvas = lifeEl("lifeGraph");
-  const color = getComputedStyle(canvas).getPropertyValue("--lab-muted").trim() || "#8793a4";
+  const color = getComputedStyle(canvas).color;
+  const salesColor = document.documentElement.dataset.theme === "light" ? "#ae540b" : "#ffb565";
   const ages = path.rows.map(row => row.age);
   lifeChart?.destroy();
   lifeChart = new Chart(canvas, {
@@ -121,10 +122,15 @@ function drawLife(p, path) {
     data: {
       labels: ages.map(age => age + "세"),
       datasets: [{
-        label: "예상 잔액",
+        label: "잔액",
         data: path.rows.map(row => row.total / 1e8),
         borderColor: "#149e94", backgroundColor: "rgba(20,158,148,.10)", fill: true,
         borderWidth: 2.5, pointRadius: ages.map(age => [lifeAge,p.retireAge,p.endAge].includes(age) ? 4 : 0)
+      }, {
+        label: "주식+채권 매도액/년", yAxisID: "sales",
+        data: path.rows.map(row => row.age < p.retireAge || row.age === p.endAge ? null : row.sales / 10000),
+        borderColor: salesColor, backgroundColor: salesColor, borderWidth: 2,
+        pointRadius: p.retireAge + 1 === p.endAge ? 3 : 0, fill: false
       }]
     },
     plugins: [{id:"retireAge", afterDatasetsDraw({ctx,chartArea,scales}) {
@@ -144,11 +150,15 @@ function drawLife(p, path) {
     options: {
       responsive:true, maintainAspectRatio:false, animation:false, layout:{padding:{top:24}},
       interaction:{mode:"index",intersect:false},
-      plugins:{legend:{display:false},datalabels:{display:false},
-        tooltip:{callbacks:{label:item=>"잔액 "+retirementWon(path.rows[item.dataIndex].total)}}},
+      plugins:{legend:{position:"bottom",labels:{color,boxWidth:14,boxHeight:3,padding:10}},datalabels:{display:false},
+        tooltip:{callbacks:{label:item=>item.dataset.yAxisID==="sales"
+          ? "연간 매도액 "+retirementWon(path.rows[item.dataIndex].sales)
+          : "연초 잔액 "+retirementWon(path.rows[item.dataIndex].total)}}},
       scales:{
-        x:{grid:{display:false},ticks:{color,maxRotation:0,maxTicksLimit:window.innerWidth<600?5:10}},
-        y:{beginAtZero:true,ticks:{color,maxTicksLimit:5,callback:v=>+v.toFixed(2)+"억"}}
+        x:{grid:{display:false},ticks:{color,maxRotation:0,maxTicksLimit:window.innerWidth<600?4:10}},
+        y:{beginAtZero:true,ticks:{color,maxTicksLimit:5,callback:v=>+v.toFixed(2)+"억"}},
+        sales:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},
+          ticks:{color:salesColor,maxTicksLimit:5,callback:v=>v>=10000 ? +(v/10000).toFixed(2)+"억" : +v.toFixed(1)+"만"}}
       }
     }
   });

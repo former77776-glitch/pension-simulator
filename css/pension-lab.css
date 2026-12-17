@@ -194,6 +194,8 @@ body { background: var(--lab-bg); }
 .retirement-planning-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .life-planner, .life-legacy { min-width: 0; padding: 16px; border: 1px solid var(--lab-border); border-radius: 8px; background: var(--lab-panel); }
 .life-planner h3 { margin: 18px 0 8px; font-size: 17px; }
+#retirementPanel :is(.life-answer, .life-planner, .life-answer h3, .life-planner h3, .life-planner summary, .retirement-rate-inputs label, .retirement-weight-labels) { color: var(--lab-text); }
+#lifeGraph { color: var(--lab-muted); }
 .life-planner p, .life-fields label, .life-metrics { font-size: 13px; line-height: 1.6; color: var(--lab-muted); overflow-wrap: anywhere; }
 .life-fields, .life-metrics { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 12px; }
 .life-fields input, .life-fields select { display: block; width: 100%; min-width: 0; margin-top: 4px; }
