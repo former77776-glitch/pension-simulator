@@ -335,13 +335,34 @@
             <small id="retirementPensionIncluded">현금 + 주식 + 금 + 연금</small>
           </div>
           <div class="card retirement-metric retirement-required-card">
-            <small class="retirement-metric-kind">시뮬레이션 목표</small>
+            <small class="retirement-metric-kind" id="lifeWhen"></small>
             <span>은퇴 시 필요 금액</span>
-            <strong id="retirementRequiredAssets">-</strong>
-            <small id="retirementAdditionalAssets">-</small>
+            <strong id="lifeNeed">-</strong>
+            <small id="lifeDelta"></small>
           </div>
         </section>
 
+        <section class="life-planner">
+          <div class="life-fields" id="lifeFields"></div>
+          <p id="lifeAccounts"></p>
+          <div class="life-metrics" id="lifeMetrics"></div>
+          <progress id="lifeProgress" max="100" aria-label="예상 은퇴 자금 준비율"></progress>
+          <p id="lifeStatus" role="status"></p>
+          <div class="retirement-head"><h3>생애 금융자산 추이</h3><select id="lifeScale" aria-label="금액 기준"><option value="real">현재 가치</option><option value="nominal">명목 가치</option></select></div>
+          <p id="lifeTimeline"></p>
+          <div class="retirement-chart-box"><canvas id="lifeGraph" aria-label="나이별 잔액과 연간 매도액"></canvas></div>
+          <p id="lifeOdds"></p>
+          <details><summary>모의실험 가정 및 계좌별 설정</summary>
+            <div class="life-fields" id="lifeAdvanced"></div>
+            <p>1992년생 · 연도 기준 나이. 연말 추가 투자금과 생활비는 현재 가치 기준입니다. 은퇴 전 두 계좌에 동일한 순수익률을 적용하고 연금 개시 전에는 일반계좌만 인출합니다. 연동한 국민연금은 연금 탭의 지연 가산 후 금액을 개시 시점 명목액으로 보고 이후 해당 증가율을 적용합니다. 근로 중 수령분은 제외합니다.</p>
+            <p>모의실험 2,000회 · 은퇴 전 전체 수익률과 은퇴 후 주가 상승률에 독립적인 연간 정규 변동을 적용합니다(최저 -100%). 단기채·배당률·물가는 고정합니다. 같은 난수로 비교하며 실제 성공을 보장하지 않습니다. 음영은 전체 경로의 10~90백분위입니다. 인출세·건보료·환율·거래 비용은 제외합니다.</p>
+          </details>
+          <h3>은퇴 시나리오 비교</h3>
+          <p>추가 투자금 80 / 100 / 120% · 은퇴 전 수익률과 은퇴 후 주가 상승률 기준 ±2%p</p>
+          <div id="lifeScenarios"></div>
+          <p>은퇴 가능 나이는 기대수명까지 매년 생활비를 충당하는 가장 이른 나이입니다. 원금 보존은 마지막 실질 잔액이 은퇴 시점 이상인 조건입니다. 금액은 현재 구매력 기준입니다.</p>
+          <details><summary>연도별 계좌와 생활비 (현재 가치)</summary><div id="lifeRows"></div></details>
+        </section>
         <section class="retirement-planning-grid">
           <section aria-labelledby="retirementInputsTitle">
             <h3 id="retirementInputsTitle">투자 비중 및 수익 가정</h3>
@@ -355,20 +376,23 @@
             <p class="retirement-model-note"><a href="https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf" target="_blank" rel="noopener noreferrer">미국 단기채 수익률 가정 3.94%</a> · 2026.12.02 미국 상장 ETF 공시 참고. 국내 상장 ETF의 실제 수익률이 아닙니다.<br>S&amp;P 500 배당률 1.1% 가정</p>
           </section>
           <section aria-labelledby="retirementCashTitle">
-            <h3 id="retirementCashTitle">첫해 생활비 재원</h3>
+            <h3 id="retirementCashTitle">목표 은퇴 첫해 월평균 재원</h3>
             <dl class="retirement-cashflow">
+              <div><dt>국민연금</dt><dd id="lifeNational"></dd></div>
               <div><dt>주식 배당 (세후)</dt><dd id="retirementDividends">-</dd></div>
               <div><dt>단기채 분배금 (세후)</dt><dd id="retirementInterest">-</dd></div>
               <div><dt>주식 매도 (매도세 제외)</dt><dd id="retirementStockSale">-</dd></div>
               <div><dt>채권 매도 (매도세 제외)</dt><dd id="retirementBondSale">-</dd></div>
               <div><dt>충당하지 못한 생활비</dt><dd id="retirementCashGap">-</dd></div>
-              <div hidden><dt>재투자할 배당·분배금</dt><dd id="retirementSurplus">-</dd></div>
+              <div hidden><dt>재투자할 잉여금</dt><dd id="retirementSurplus">-</dd></div>
               <div><dt>첫해 실질 원금 변화</dt><dd id="retirementRealChange">-</dd></div>
             </dl>
             <strong id="retirementSaleCheck" role="status"></strong>
           </section>
         </section>
+        <details class="life-legacy"><summary>기존 30년 비교 · 지금 은퇴하고 모든 계좌를 사용한다면</summary>
         <section class="card retirement-chart-card">
+          <p>국민연금 제외 · 실질 원금 유지 필요액 <strong id="retirementRequiredAssets"></strong> · <span id="retirementAdditionalAssets"></span></p>
           <h3 class="chart-title">인출 후 실질 잔액과 연간 매도액</h3>
           <div class="chart-desc">왼쪽: 현재 구매력 기준 잔액 · 오른쪽: 연간 주식+채권 매도액</div>
           <div class="retirement-compare-controls">
@@ -381,6 +405,7 @@
           <p id="retirementProjectionGap" class="retirement-model-note"></p>
           <p class="retirement-model-note">생활비는 배당·분배금, 주식 매도, 채권 매도 순으로 충당합니다. 매년 남은 자산을 선택한 비중으로 다시 나눕니다. 채권 가격 변동은 0%로 가정하고 수익은 분배금에만 반영합니다. 실제 연금 인출 시점, 환율, 계좌별 세금·매도세·매매 비용은 반영하지 않습니다.</p>
         </section>
+        </details>
       </div>
     </section>
 
@@ -519,6 +544,7 @@
   <script src="./js/pension.js" defer></script>
   <script src="./js/real-estate.js" defer></script>
   <script src="./js/retirement.js" defer></script>
+  <script src="./js/lifetime.js" defer></script>
   <script src="./js/supabase-sync.js" defer></script>
   <script src="./js/mobile.js" defer></script>
   <script src="./js/pension-lab.js" defer></script>

@@ -14,12 +14,12 @@
     let retirementTargetChartInstance = null;
 
     function normalizeRetirementPlan(value = {}) {
-      return Object.fromEntries(Object.entries(RETIREMENT_PLAN_DEFAULTS).map(([key, fallback]) => {
+      return { ...normalizeLife(value), ...Object.fromEntries(Object.entries(RETIREMENT_PLAN_DEFAULTS).map(([key, fallback]) => {
         const raw = key === "bondWeight" ? (value?.bondWeight ?? value?.jepiWeight) : value?.[key];
         const number = raw == null || String(raw).trim() === "" ? NaN : Number(raw);
         const [min, max] = retirementLimits[key];
         return [key, Number.isFinite(number) && number >= min ? Math.min(max, number) : fallback];
-      }));
+      })) };
     }
 
     function resolveRetirementPlanDefaults(value, version = RETIREMENT_PLAN_DEFAULT_VERSION) {
@@ -83,6 +83,7 @@
     }
 
     function syncRetirementInputs() {
+      syncLifeInputs();
       for (const [key, id] of Object.entries(retirementInputs)) {
         const input = document.getElementById(id);
         if (input) input.value = key === "monthlyTarget" ? retirementPlanState[key].toLocaleString("ko-KR") : retirementPlanState[key];
@@ -94,7 +95,8 @@
       if (!panel) return;
       const assets = retirementAssetBreakdown();
       const result = calculateRetirementPlan(retirementPlanState, assets.total);
-      const year = result.firstYear;
+      const life = renderLife(result, assets);
+      const year = life.first;
       const set = (id, value) => { document.getElementById(id).textContent = value; };
       const monthly = value => `${retirementWon(value / 12)}/월`;
       set("retirementAssetPeriod", `${periodLabel(latestManagedPeriod())} 자산 기준`);
@@ -112,11 +114,12 @@
       set("retirementCashGap", monthly(year.spendingGap));
       set("retirementSurplus", monthly(year.surplus));
       document.getElementById("retirementSurplus").parentElement.hidden = year.surplus < 0.5;
-      set("retirementRealChange", Math.abs(result.realChange) < 1 ? "유지" : `${retirementWon(Math.abs(result.realChange))} ${result.realChange < 0 ? "감소" : "증가"}`);
-      set("retirementSaleCheck", year.spendingGap > 0.5 ? "주식과 채권을 모두 팔아도 목표 생활비 부족" :
-        result.realChange < -0.5 ? "이 목표를 쓰면 실질 원금이 줄어듦" : "이 가정에서 목표를 써도 실질 원금 유지");
+      set("lifeNational", monthly(year.national));
+      set("retirementRealChange", Math.abs(life.change) < 1 ? "유지" : `${retirementWon(Math.abs(life.change))} ${life.change < 0 ? "감소" : "증가"}`);
+      set("retirementSaleCheck", year.spendingGap > 0.5 ? "인출 가능한 자산 부족" :
+        life.change < -0.5 ? "첫해 실질 원금 감소" : "첫해 실질 원금 유지");
       set("retirementProjectionGap", result.firstGap == null ? "30년간 목표 생활비 충당" : `생활비 첫 부족: ${result.firstGap}년 차`);
-      document.getElementById("retirementSaleCheck").classList.toggle("retirement-warning", year.spendingGap > 0.5 || result.realChange < -0.5);
+      document.getElementById("retirementSaleCheck").classList.toggle("retirement-warning", year.spendingGap > 0.5 || life.change < -0.5);
       document.querySelectorAll("[data-retirement-target]").forEach(button => {
         const active = Number(button.dataset.retirementTarget) === result.monthlyTarget;
         button.classList.toggle("active", active);
@@ -203,6 +206,7 @@
     }
 
     function bindRetirementPlanEvents() {
+      bindLife();
       const comparison = document.getElementById("retirementCompareAssets");
       comparison.addEventListener("input", () => renderRetirementTargetChart());
       document.getElementById("retirementClearComparison").addEventListener("click", () => {
