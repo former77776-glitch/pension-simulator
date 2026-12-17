@@ -96,18 +96,17 @@ function lifetimePath(p, assets, retire = p.retireAge) {
 // Discount spending and separately enforce the liquid balance needed before unlock.
 function lifeThresholds(p, path) {
   const factor = retirementYear(1, 0, p.bondWeight / 100, p.stockGrowth / 100, p.distributionTax / 100).ending;
-  let spending = 0, need = 0, bridge = 0, discount = 1;
-  for (let age = p.retireAge; age < p.endAge; age++) {
-    spending += (p.monthlyTarget * 12 - p.national[age]) * discount / factor;
-    need = Math.max(need, spending);
-    if (age < p.pensionAge) bridge = Math.max(bridge, spending);
-    discount *= (1 + p.inflation / 100) / factor;
+  const inflation = 1 + p.inflation / 100;
+  let need = 0, bridge = 0;
+  // Work backwards: future pension surpluses cannot cover an earlier shortfall.
+  for (let age = p.endAge - 1; age >= p.retireAge; age--) {
+    const withdrawal = p.monthlyTarget * 12 - p.national[age];
+    need = Math.max(0, (need * inflation + withdrawal) / factor);
+    if (age < p.pensionAge) bridge = Math.max(0, (bridge * inflation + withdrawal) / factor);
   }
   const locked = path.rows[p.retireAge - lifeAge].locked;
   const minimum = Math.max(need, bridge > 0 ? bridge + locked : 0);
-  const preserve = discount < 1 ? Math.max(minimum, spending / (1 - discount))
-    : spending + minimum * (discount - 1) <= 0 ? minimum : null;
-  return { minimum, preserve, bridge };
+  return { minimum, bridge };
 }
 
 function drawLife(p, path) {
@@ -185,18 +184,18 @@ function renderLife(result, assets) {
   const wonText = value => value < 1 ? "0원" : value < 10000 ? "1만원 미만" :
     value < 1e8 ? Math.round(value/10000).toLocaleString("ko-KR")+"만원" :
     (value/1e8).toLocaleString("ko-KR",{maximumFractionDigits:2})+"억원";
-  const remaining = minimum - assets.total;
+  const short = path.gap != null;
+  const remaining = Math.max(0, minimum - path.start);
   set("When",p.retireAge+"세에 은퇴해 "+p.endAge+"세가 될 때까지 매달 "+wonText(p.monthlyTarget)+"을 쓰려면");
   set("Need",wonText(minimum));
-  lifeEl("retirementCurrentAssets").textContent=wonText(assets.total);
-  set("Remaining",remaining >= 1 ? "목표까지 "+wonText(remaining)+" 남았어요" : "지금 모은 돈이 목표에 도달했어요");
-  const ready = minimum ? Math.min(100,assets.total/minimum*100) : 100;
+  set("Projected",wonText(path.start));
+  set("Remaining",short ? "은퇴할 때 "+wonText(remaining)+" 더 필요해요" : p.endAge+"세까지 생활비가 충분해요");
+  const ready = short ? Math.min(99.99,path.start/minimum*100) : 100;
   lifeEl("lifeProgress").value=ready;
-  set("Ready",Math.floor(ready)+"% 준비");
-  const forecast=p.retireAge===lifeAge?"":(p.savings?"매년 "+wonText(p.savings*10000)+"씩 모으면":"추가 저축 없이")+" "+p.retireAge+"세 예상 자산은 "+wonText(path.start)+".";
-  set("Delta",forecast+" "+(path.gap==null?"예상 수익률대로라면 생활비를 충당할 수 있어요.":
-    path.gap<p.pensionAge?"연금을 받기 전까지 쓸 돈이 부족해요.":
-    "예상 수익을 반영해도 은퇴할 때 "+wonText(Math.max(0,minimum-path.start))+" 더 필요해요."));
+  set("Ready",Math.floor(ready)+"% 예상");
+  set("Delta",short ? path.gap+"세부터 생활비가 부족할 것으로 보여요."+
+    (path.gap<p.pensionAge?" "+p.pensionAge+"세에 연금계좌를 열기 전까지 쓸 돈이 더 필요해요.":"")
+    : "지금 설정한 저축과 수익률이라면 "+p.endAge+"세에 "+wonText(path.end)+" 남을 것으로 보여요.");
   set("Start",p.retireAge+"세 은퇴 시");
   set("End",p.endAge+"세 잔액");
   for (const [id, amount] of [["lifeStart",path.start],["lifeEnd",path.end]]) {

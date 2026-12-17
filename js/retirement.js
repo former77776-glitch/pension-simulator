@@ -67,7 +67,7 @@
       const assets = retirementAssetBreakdown();
       const result = retirementPlanState;
       document.getElementById("retirementAssetPeriod").textContent = periodLabel(latestManagedPeriod()) + " 자산 기준";
-      document.getElementById("retirementPensionIncluded").textContent = "연금 " + retirementWon(assets.pension) + " 포함 · 집 제외";
+      document.getElementById("retirementPensionIncluded").textContent = "현재 " + retirementWon(assets.total) + " (연금 포함 · 집 제외)";
       document.getElementById("retirementBondLabel").textContent = "미국 단기채 " + result.bondWeight + "%";
       document.getElementById("retirementSp500Label").textContent = "S&P 500 " + (100 - result.bondWeight) + "%";
       renderLife(result, assets);
