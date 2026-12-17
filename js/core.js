@@ -53,6 +53,16 @@
 
     const LOCAL_SEARCH_LIST = [
       {
+        name: "한국투자미국나스닥+ETF모으기증권투자신탁(주식-재간접형)(C-Re)",
+        symbol: "K55101EA4772",
+        aliases: ["나스닥ETF모으기", "한국투자나스닥", "나스닥모으기"]
+      },
+      {
+        name: "마이다스기본적격TDF2050혼합자산자투자신탁C-Pe2",
+        symbol: "K55303DV8031",
+        aliases: ["마이다스TDF2050"]
+      },
+      {
         name: "SK하이닉스",
         symbol: "000660.KS",
         aliases: ["하이닉스", "sk하이닉스", "sk hynix", "hynix", "000660", "에스케이하이닉스"]

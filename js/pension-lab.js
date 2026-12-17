@@ -202,13 +202,14 @@ function bindLabHoldingSearch(fields, onQuote) {
   let timer;
 
   const show = candidates => {
-    results.replaceChildren(...candidates.slice(0, 6).map(candidate => {
+    results.replaceChildren(...candidates.map(candidate => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = `${candidate.name} · ${candidate.symbol}`;
       button.onclick = async () => {
         window.clearTimeout(timer);
         const selection = ++revision;
+        if (symbol.value !== candidate.symbol) price.value = "";
         name.value = candidate.name;
         symbol.value = candidate.symbol;
         setLabHoldingUnits(fields, candidate.symbol);
@@ -232,30 +233,55 @@ function bindLabHoldingSearch(fields, onQuote) {
     }));
   };
 
-  name.addEventListener("input", () => {
-    const request = ++revision;
+  const search = () => {
     window.clearTimeout(timer);
+    const query = symbol.value ? "" : name.value.trim();
+    const term = normalizeQuery(query);
+    const local = LOCAL_SEARCH_LIST.filter(item =>
+      [item.name, item.symbol, ...item.aliases].some(key => normalizeQuery(key).includes(term))
+    );
+    show(local);
+    if (symbol.value) return;
+    const request = ++revision;
+    status.textContent = local.length ? "" : query.length < 2 ? "등록된 종목이 없습니다." : "종목 검색 중…";
+    if (query.length < 2 || local.length) return;
+    timer = window.setTimeout(async () => {
+      try {
+        const data = await withPriceDeadline(signal => fetchPriceApi(`/api/search?q=${encodeURIComponent(query)}`, signal));
+        if (request !== revision || !fields.isConnected) return;
+        const matches = uniqueHoldingCandidates(normalizeSearchApiResults(data, query));
+        show(matches);
+        status.textContent = matches.length ? "" : "검색 결과가 없습니다.";
+      } catch (_error) {
+        if (request === revision && fields.isConnected) status.textContent = "종목을 조회할 수 없습니다. 다시 검색해 주세요.";
+      }
+    }, 250);
+  };
+  const close = () => {
+    window.clearTimeout(timer);
+    if (!symbol.value) {
+      ++revision;
+      status.textContent = "";
+    }
+    results.replaceChildren();
+  };
+  name.addEventListener("focus", search);
+  name.addEventListener("click", () => {
+    if (!results.childElementCount) search();
+    if (symbol.value) name.select();
+  });
+  results.addEventListener("mousedown", event => event.preventDefault());
+  name.closest(".lab-stock-search").addEventListener("focusout", event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) close();
+  });
+  name.addEventListener("input", () => {
     if (symbol.value) price.value = "";
     symbol.value = "";
     setLabHoldingUnits(fields, "");
     onQuote(null);
     const query = name.value.trim();
     name.setCustomValidity(query ? "검색 결과에서 종목을 선택해 주세요." : "");
-    const local = query ? localHoldingCandidates(query) : [];
-    show(local);
-    status.textContent = !query || local.length ? "" : query.length < 2 ? "두 글자 이상 입력해 주세요." : "종목 검색 중…";
-    if (query.length < 2) return;
-    timer = window.setTimeout(async () => {
-      try {
-        const data = await withPriceDeadline(signal => fetchPriceApi(`/api/search?q=${encodeURIComponent(query)}`, signal));
-        if (request !== revision || !fields.isConnected) return;
-        const matches = uniqueHoldingCandidates([...local, ...normalizeSearchApiResults(data, query)]);
-        show(matches);
-        status.textContent = matches.length ? "" : "검색 결과가 없습니다.";
-      } catch (_error) {
-        if (request === revision && fields.isConnected && !local.length) status.textContent = "종목을 조회할 수 없습니다. 다시 검색해 주세요.";
-      }
-    }, 250);
+    search();
   });
   name.addEventListener("keydown", event => {
     const first = results.querySelector("button");
@@ -312,7 +338,7 @@ function editLabAsset(id) {
     fields.innerHTML = `${holding
       ? `<label>종목명<input data-stock="name" maxlength="100" required value="${escLab(labHoldingName(holding))}"></label>
          <label>종목 코드<input data-stock="symbol" maxlength="40" required value="${escLab(holding.symbol)}"></label>`
-      : `<div class="lab-stock-search"><label>종목명 검색<input data-stock="name" type="search" maxlength="100" autocomplete="off" required></label>
+      : `<div class="lab-stock-search"><label>종목 선택<input data-stock="name" type="search" placeholder="종목명 또는 코드 검색 ▾" maxlength="100" autocomplete="off" required></label>
          <input data-stock="symbol" type="hidden"><small aria-live="polite"></small><div class="lab-stock-results"></div></div>`}
       <label><span data-shares-label>수량</span><input data-stock="shares" type="number" min="0" step="any" required value="${holding ? toNumber(holding.shares) : ""}"></label>
       <label><span data-price-label>단가 (원)</span><input data-stock="price" type="number" min="0" step="any" required value="${holding ? toNumber(holding.price) : ""}"></label>
