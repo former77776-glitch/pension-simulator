@@ -29,6 +29,7 @@
         <button type="button" class="tab" data-tab="pension">연금 시뮬레이션</button>
         <button type="button" class="tab" data-tab="housePlan">부동산 구매 계획</button>
         <button type="button" class="tab" data-tab="retirement">은퇴 계획</button>
+        <button type="button" class="tab" data-tab="reports">매일 보고서</button>
       </nav>
     </div>
 
@@ -312,6 +313,15 @@
       </div>
     </section>
 
+    <section id="reportsPanel" class="panel" aria-labelledby="reportsHeading">
+      <div class="report-tools">
+        <h2 id="reportsHeading">매일 보고서</h2>
+        <select id="reportDate" aria-label="보고서 날짜"><option value="">최신 보고서</option></select>
+        <button type="button" id="refreshReports">새로고침</button>
+      </div>
+      <p id="reportStatus" role="status"></p>
+      <article id="reportContent"></article>
+    </section>
     <section id="retirementPanel" class="panel">
       <div class="retirement-plan">
         <header class="retirement-head">
@@ -480,6 +490,7 @@
     <button type="button" class="mobile-nav-btn" data-mobile-view="pension">연금</button>
     <button type="button" class="mobile-nav-btn" data-mobile-view="housePlan">부동산</button>
     <button type="button" class="mobile-nav-btn" data-mobile-view="retirement">은퇴 계획</button>
+    <button type="button" class="mobile-nav-btn" data-mobile-view="reports">보고서</button>
   </nav>
   <dialog id="labDialog"></dialog>
   <div class="tooltip" id="tooltip"></div>
@@ -498,6 +509,7 @@
   <script src="./js/lifetime.js" defer></script>
   <script src="./js/supabase-sync.js" defer></script>
   <script src="./js/mobile.js" defer></script>
+  <script src="./js/reports.js" defer></script>
   <script src="./js/pension-lab.js" defer></script>
   <script src="./js/app.js" defer></script>
 </body>

@@ -14,6 +14,7 @@
       if (tabName === "pension") renderCharts();
       if (tabName === "housePlan") renderHousePlan();
       if (tabName === "retirement") renderRetirementPlan();
+      if (tabName === "reports") loadReports();
       if (tabName === "assets") renderAssetCharts();
       if (tabName === "labDashboard") {
         renderLabDashboard();

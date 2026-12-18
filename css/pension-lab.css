@@ -13,6 +13,19 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
   outline-offset: 2px;
 }
 body { background: var(--lab-bg); }
+#reportsPanel { color:var(--lab-text); min-width:0; overflow-wrap:anywhere; }
+.report-tools { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.report-tools h2 { flex:1 0 auto; margin:0; }
+.report-tools select { width:auto; max-width:100%; }
+#reportStatus { color:var(--lab-muted); font-size:13px; }
+#reportContent { max-width:920px; line-height:1.7; }
+#reportContent > p { background:var(--lab-panel); padding:16px; border-left:3px solid var(--lab-teal); white-space:pre-wrap; }
+#reportContent section { padding:14px 0; border-top:1px solid var(--lab-border); }
+#reportContent h3 { margin:0 0 8px; font-size:17px; }
+#reportContent ul { margin:0; padding-left:20px; }
+#reportContent li { margin:5px 0; white-space:pre-wrap; }
+#reportContent a { color:var(--lab-teal); }
+@media(max-width:600px) { .report-tools h2 { flex-basis:100%; } }
 .lab-header { min-height: 64px; background: light-dark(#ffffff, #142536); color: light-dark(#172033, #fff); display: flex; align-items: center; gap: 16px; padding: 10px 24px; border-bottom: 1px solid var(--lab-border); }
 .lab-header strong::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 12px; border: 1px solid #a0f4e6; background: #219689; transform: rotate(45deg); }
 .lab-header strong { font-size: 20px; }
@@ -351,7 +364,7 @@ body { background: var(--lab-bg); }
   #assetsPanel .asset-charts > .asset-chart-card { order: 0; }
   .asset-table { --asset-category-width: 52px; --asset-label-width: 116px; }
   .investment-cell-button { min-height: 40px; }
-  .mobile-bottom-nav { background: light-dark(#ffffff, #192128); border-color: var(--lab-border); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mobile-bottom-nav { background: light-dark(#ffffff, #192128); border-color: var(--lab-border); grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .mobile-bottom-nav button { background: transparent; color: var(--lab-muted); white-space: normal; word-break: keep-all; padding-inline: 1px; }
   .mobile-bottom-nav button.active { background: light-dark(#e7f2f4, #243742); color: var(--lab-teal); }
 }
