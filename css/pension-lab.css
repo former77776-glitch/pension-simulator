@@ -401,3 +401,13 @@ body { background: var(--lab-bg); }
   #reportContent .brief-intro { padding:14px; }
   #reportContent .brief-table :is(th,td) { font-size:13px; padding:9px 5px; }
 }
+
+#reportContent .brief-table :is(th,td):first-child {text-align:left}
+#reportContent .brief-table tbody tr:nth-child(even){background:var(--lab-bg)}
+#reportContent .brief-table td:last-child {font-weight:650}
+@media(max-width:640px){
+  #reportContent .brief-table:has(th:nth-child(4)) :is(tbody,tr){display:block;width:100%}
+  #reportContent .brief-table:has(th:nth-child(4)) thead{display:none}
+  #reportContent .brief-table:has(th:nth-child(4)) td{display:flex;justify-content:space-between;gap:8px;padding:6px 12px;border:0}
+  #reportContent .brief-table:has(th:nth-child(4)) td::before{content:attr(data-label);color:var(--lab-muted);flex:none}
+}

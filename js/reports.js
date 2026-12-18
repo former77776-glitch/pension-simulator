@@ -91,47 +91,45 @@ async function loadReports() {
   renderDailyBrief(content, report, node);
 }
 
-// Parse only explicit values in the older prose format. Keep the full source below.
-function proseBrief(report) {
-  const assets = report.assets.join(" ");
-  const plan = report.purchasePlan.join(" ");
-  const market = report.listings.join(" ");
-  const amount = "([0-9,]+(?:\\.[0-9]+)?(?:억(?: [0-9,]+만)?|만)? 원)";
-  const read = (text, prefix) => text.match(new RegExp(prefix + amount))?.[1];
-  const cards = ["순자산", "현금", "주식·ETF", "총자산", "금융자산", "연금", "금", "부동산"]
-    .map(label => [label, read(assets, "(?:^| )" + label + " (?:약 )?")]);
-  cards.push(["부채", read(assets, "부채는 [^.]*?총 ")]);
-  const transaction = market.match(new RegExp("지웰시티 1차 전용 ([0-9.]+㎡)는 (\\d+월 \\d+일 \\d+층) " + amount));
-  const prices = [
-    ["최근 실거래", transaction?.[3], transaction && transaction[1] + " · " + transaction[2]],
-    ["KB 매물 평균", read(market, "KB 1차 매물 평균은 ")],
-    ["KB 일반가", read(market, "KB 일반가는 ")]
-  ];
-  const gap = read(report.summary, "대출 한도보다 약 ");
-  const scenarios = [
-    ["처분", read(plan, "팔면 약 "), read(report.summary, "매도 시 필요한 대출은 약 "), read(report.summary, "월 상환액은 약 "), plan.match(/매도 시 (연 [\d.]+%, \d+년)/)?.[1]],
-    ["보유", read(assets, "모두 쓰면 약 "), read(plan, "미처분 시 [^.]*?빼도 약 "), read(plan, "미처분 시 [^.]*?필요합니다\\. 월 약 "), gap && gap + " 부족"]
-  ];
-  return {cards, prices, scenarios};
+// Read only the market section of archived mixed reports.
+function legacyMarket(lines) {
+  const rows = [];
+  for (const line of lines) {
+    if (line.startsWith("청주 복대동 신영지웰시티 1차 전용 99.13㎡")) {
+      for (const [,day,floor,price] of line.matchAll(/(\d+월 \d+일) (\d+층) (\d+억(?: [\d,]+만)? 원)/g)) {
+        if (!rows.length) rows.push(["시세","최근 실거래",price,day+" · "+floor]);
+        rows.push(["거래",day,floor,price]);
+      }
+    }
+    if (line.startsWith("KB 1차 매물 평균은")) {
+      const avg = line.match(/평균은 (.+?)으로 최근 거래보다 (.+?) 높습니다/);
+      const kb = line.match(/(\d+월 \d+일) KB 일반가는 (.+?)입니다/);
+      if (avg) rows.push(["시세","KB 매물 평균",avg[1],"최근 거래보다 "+avg[2]+" 높음"]);
+      if (kb) rows.push(["시세","KB 일반가",kb[2],kb[1]]);
+    }
+    if (line.startsWith("네이버 현재 매물 목록")) rows.push(["메모",line.split(". ")[0]+"."]);
+    if (line.startsWith("두산위브지웰시티 2차")) rows.push(["2차",line.split(". ").slice(0,2).join(". ")+"."]);
+  }
+  return rows;
 }
 
 function renderDailyBrief(content, report, node) {
+  const mixed = report.assets.length > 0 || report.purchasePlan.length > 0;
+  const rows = mixed ? legacyMarket(report.listings) : report.listings.map(s=>s.split("|").map(x=>x.trim()));
+  const get = key => rows.filter(r=>r[0]===key);
+  const prices = get("시세").map(r=>r.slice(1));
+  const picks = get("추천").slice(0,3);
+  const sources = report.sources.filter(url=>!mixed || ["land.jemiboo.com","kbland.kr"].includes(new URL(url).hostname));
+  const link = (url,label) => Object.assign(node("a",label),{href:url,target:"_blank",rel:"noopener noreferrer"});
   const make = (tag, cls, text = "") => {
     const el = node(tag, text);
     el.className = "brief-" + cls;
     return el;
   };
-  const rows = (values, kind, count) => values.map(s => s.split("|").map(v => v.trim()))
-    .filter(row => row.length === count && row[0] && (!kind || kind.includes(row[0])));
-  const old = proseBrief(report);
-  const metrics = rows(report.assets, null, 3);
-  const prices = rows(report.listings, ["시세"], 4).map(row => row.slice(1));
-  const plans = rows(report.purchasePlan, ["처분", "보유"], 5);
-  const picks = rows(report.listings, ["추천"], 5);
-  const intro = make("div", "intro");
-  const short = report.summary.split(/(?<=다\.)\s+/);
-  intro.append(make("small", "label", "오늘의 판단"), make("strong", "headline", short[0]));
-  if (short.length > 1) intro.append(make("div", "sub", short.slice(1).join(" ")));
+
+  const intro = make("div","intro");
+  intro.append(make("small","label","청주 복대동 · 전용 99.13㎡"),make("strong","headline","지웰시티 1차 38평"));
+  if (!mixed) intro.append(make("div","sub",report.summary));
   content.replaceChildren(intro);
   function block(title) {
     const el = make("div", "block");
@@ -155,9 +153,11 @@ function renderDailyBrief(content, report, node) {
     const group = block(title);
     for (const line of lines) group.append(make("div", "line", line));
   }
-  tiles("지웰시티 1차 · 38평", prices.length ? prices : old.prices);
+
+  tiles("매물·거래 한눈에 보기", prices);
+  for (const [,note] of get("메모")) content.append(make("div","line",note));
   if (picks.length) {
-    const group = block("오늘의 임장 후보");
+    const group = block("오늘의 주목 매물");
     picks.forEach(([,home,price,difference,why], i) => {
       const item = make("div", "pick");
       item.append(make("strong", "home", (i+1) + ". " + home), make("strong", "cost", price),
@@ -165,44 +165,39 @@ function renderDailyBrief(content, report, node) {
       group.append(item);
     });
   }
-  const listingNotes = prices.length || picks.length ? report.listings.filter(s => !/^(시세|추천)\s*\|/.test(s))
-    : report.listings.filter(s => /현재 매물 목록|지웰시티 [24]차/.test(s)).map(s => s.split(/(?<=다\.)\s+/)[0]);
-  notes(listingNotes, "매물과 분양 소식");
-  tiles("가족 자산", metrics.length ? metrics : old.cards);
-  const scenarios = plans.length ? plans : old.scenarios.filter(row => row[2]);
-  if (scenarios.length) {
-    const comparison = make("div", "comparison");
-    const table = make("table", "table");
-    const head = table.createTHead().insertRow();
-    for (const label of ["기존 집", ...scenarios.map(s => s[0])]) head.append(node("th", label));
-    const body = table.createTBody();
-    ["가용액", "필요 대출", "월 상환", "참고"].forEach((label, i) => {
-      const row = body.insertRow();
-      row.append(node("th", label));
-      for (const s of scenarios) row.append(node("td", s[i+1] || "미확인"));
-    });
-    comparison.append(table);
-    block("매수 자금 비교").append(comparison);
-  }
-  if (plans.length) notes(report.purchasePlan.filter(s => !/^(처분|보유)\s*\|/.test(s)), "매수 조건과 시장");
-  const original = make("details", "original");
-  original.open = !content.querySelector(".brief-block");
-  original.append(node("summary", "보고서 전문 보기"), node("p", report.summary));
-  for (const [key, title] of Object.entries({assets:"자산 현황", purchasePlan:"매수 계획", listings:"매물 평가"})) {
-    const list = node("ul", "");
-    original.append(node("h3", title), list);
-    for (const item of report[key]) list.append(node("li", item));
-    if (!report[key].length) list.append(node("li", "기록 없음"));
-  }
-  content.append(original);
-  if (report.sources.length) {
-    const links = make("details", "original");
-    links.append(node("summary", "출처 " + report.sources.length + "개"));
-    for (const item of report.sources) {
-      const link = node("a", item);
-      Object.assign(link, {href:item, target:"_blank", rel:"noopener noreferrer"});
-      links.append(link);
+
+  function table(title, headers, data) {
+    if (!data.length) return;
+    const wrap = make("div","comparison");
+    const t = make("table","table");
+    const head = t.createTHead().insertRow();
+    for (const h of headers) head.append(node("th",h));
+    const body = t.createTBody();
+    for (const row of data) {
+      const tr = body.insertRow();
+      headers.forEach((h,i)=>{
+        const td = tr.insertCell();
+        td.dataset.label = h;
+        td.append(row[i] || "미확인");
+      });
     }
+    wrap.append(t);
+    block(title).append(wrap);
+  }
+  table("오늘의 변화",["구분","동·층·향","이전","현재"],get("변동").map(r=>r.slice(1)));
+  table("최근 실거래",["계약일","층","거래가"],get("거래").map(r=>r.slice(1)));
+  const listings = get("매물").map(([,home,price,base,diff,date,url],i)=>{
+    const label = (i+1)+"위 · "+home;
+    return [sources.includes(url)?link(url,label):label,price,base,diff,date];
+  });
+  table("전체 매물 순위",["동·층·향","호가","기준가","기준가와 차이","확인일"],listings);
+  notes(get("2차").map(r=>r[1]),"지웰시티 2차 · 매물과 거래");
+  notes(rows.filter(r=>r.length===1).map(r=>r[0]),"조사 메모");
+  if (!rows.length) content.append(make("div","line","확인된 매물·거래 자료가 없습니다."));
+  if (sources.length) {
+    const links = make("details","original");
+    links.append(node("summary","출처 "+sources.length+"개"));
+    for (const url of sources) links.append(link(url,url));
     content.append(links);
   }
 }
