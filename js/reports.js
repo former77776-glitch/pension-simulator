@@ -88,21 +88,121 @@ async function loadReports() {
     el.textContent = text;
     return el;
   };
-  content.replaceChildren(node("p", report.summary));
-  for (const [key, title] of Object.entries({assets:"자산 현황", purchasePlan:"매수 계획", listings:"매물 평가", sources:"출처"})) {
-    const section = document.createElement("section");
-    const list = document.createElement("ul");
-    section.append(node("h3", title), list);
-    if (!report[key].length) list.append(node("li", "기록 없음"));
-    for (const item of report[key]) {
-      const li = document.createElement("li");
-      if (key === "sources") {
-        const link = node("a", item);
-        Object.assign(link, {href:item, target:"_blank", rel:"noopener noreferrer"});
-        li.append(link);
-      } else li.textContent = item;
-      list.append(li);
+  renderDailyBrief(content, report, node);
+}
+
+// Parse only explicit values in the older prose format. Keep the full source below.
+function proseBrief(report) {
+  const assets = report.assets.join(" ");
+  const plan = report.purchasePlan.join(" ");
+  const market = report.listings.join(" ");
+  const amount = "([0-9,]+(?:\\.[0-9]+)?(?:억(?: [0-9,]+만)?|만)? 원)";
+  const read = (text, prefix) => text.match(new RegExp(prefix + amount))?.[1];
+  const cards = ["순자산", "현금", "주식·ETF", "총자산", "금융자산", "연금", "금", "부동산"]
+    .map(label => [label, read(assets, "(?:^| )" + label + " (?:약 )?")]);
+  cards.push(["부채", read(assets, "부채는 [^.]*?총 ")]);
+  const transaction = market.match(new RegExp("지웰시티 1차 전용 ([0-9.]+㎡)는 (\\d+월 \\d+일 \\d+층) " + amount));
+  const prices = [
+    ["최근 실거래", transaction?.[3], transaction && transaction[1] + " · " + transaction[2]],
+    ["KB 매물 평균", read(market, "KB 1차 매물 평균은 ")],
+    ["KB 일반가", read(market, "KB 일반가는 ")]
+  ];
+  const gap = read(report.summary, "대출 한도보다 약 ");
+  const scenarios = [
+    ["처분", read(plan, "팔면 약 "), read(report.summary, "매도 시 필요한 대출은 약 "), read(report.summary, "월 상환액은 약 "), plan.match(/매도 시 (연 [\d.]+%, \d+년)/)?.[1]],
+    ["보유", read(assets, "모두 쓰면 약 "), read(plan, "미처분 시 [^.]*?빼도 약 "), read(plan, "미처분 시 [^.]*?필요합니다\\. 월 약 "), gap && gap + " 부족"]
+  ];
+  return {cards, prices, scenarios};
+}
+
+function renderDailyBrief(content, report, node) {
+  const make = (tag, cls, text = "") => {
+    const el = node(tag, text);
+    el.className = "brief-" + cls;
+    return el;
+  };
+  const rows = (values, kind, count) => values.map(s => s.split("|").map(v => v.trim()))
+    .filter(row => row.length === count && row[0] && (!kind || kind.includes(row[0])));
+  const old = proseBrief(report);
+  const metrics = rows(report.assets, null, 3);
+  const prices = rows(report.listings, ["시세"], 4).map(row => row.slice(1));
+  const plans = rows(report.purchasePlan, ["처분", "보유"], 5);
+  const picks = rows(report.listings, ["추천"], 5);
+  const intro = make("div", "intro");
+  const short = report.summary.split(/(?<=다\.)\s+/);
+  intro.append(make("small", "label", "오늘의 판단"), make("strong", "headline", short[0]));
+  if (short.length > 1) intro.append(make("div", "sub", short.slice(1).join(" ")));
+  content.replaceChildren(intro);
+  function block(title) {
+    const el = make("div", "block");
+    el.append(node("h3", title));
+    content.append(el);
+    return el;
+  }
+  function tiles(title, items) {
+    const grid = make("div", "grid");
+    for (const [label, value, hint] of items) {
+      if (!value) continue;
+      const tile = make("div", "tile");
+      tile.append(make("small", "label", label), make("strong", "amount", value));
+      if (hint) tile.append(make("small", "note", hint));
+      grid.append(tile);
     }
-    content.append(section);
+    if (grid.childElementCount) block(title).append(grid);
+  }
+  function notes(lines, title) {
+    if (!lines.length) return;
+    const group = block(title);
+    for (const line of lines) group.append(make("div", "line", line));
+  }
+  tiles("지웰시티 1차 · 38평", prices.length ? prices : old.prices);
+  if (picks.length) {
+    const group = block("오늘의 임장 후보");
+    picks.forEach(([,home,price,difference,why], i) => {
+      const item = make("div", "pick");
+      item.append(make("strong", "home", (i+1) + ". " + home), make("strong", "cost", price),
+        make("small", "reason", "기준가와 차이 " + difference + " · " + why));
+      group.append(item);
+    });
+  }
+  const listingNotes = prices.length || picks.length ? report.listings.filter(s => !/^(시세|추천)\s*\|/.test(s))
+    : report.listings.filter(s => /현재 매물 목록|지웰시티 [24]차/.test(s)).map(s => s.split(/(?<=다\.)\s+/)[0]);
+  notes(listingNotes, "매물과 분양 소식");
+  tiles("가족 자산", metrics.length ? metrics : old.cards);
+  const scenarios = plans.length ? plans : old.scenarios.filter(row => row[2]);
+  if (scenarios.length) {
+    const comparison = make("div", "comparison");
+    const table = make("table", "table");
+    const head = table.createTHead().insertRow();
+    for (const label of ["기존 집", ...scenarios.map(s => s[0])]) head.append(node("th", label));
+    const body = table.createTBody();
+    ["가용액", "필요 대출", "월 상환", "참고"].forEach((label, i) => {
+      const row = body.insertRow();
+      row.append(node("th", label));
+      for (const s of scenarios) row.append(node("td", s[i+1] || "미확인"));
+    });
+    comparison.append(table);
+    block("매수 자금 비교").append(comparison);
+  }
+  if (plans.length) notes(report.purchasePlan.filter(s => !/^(처분|보유)\s*\|/.test(s)), "매수 조건과 시장");
+  const original = make("details", "original");
+  original.open = !content.querySelector(".brief-block");
+  original.append(node("summary", "보고서 전문 보기"), node("p", report.summary));
+  for (const [key, title] of Object.entries({assets:"자산 현황", purchasePlan:"매수 계획", listings:"매물 평가"})) {
+    const list = node("ul", "");
+    original.append(node("h3", title), list);
+    for (const item of report[key]) list.append(node("li", item));
+    if (!report[key].length) list.append(node("li", "기록 없음"));
+  }
+  content.append(original);
+  if (report.sources.length) {
+    const links = make("details", "original");
+    links.append(node("summary", "출처 " + report.sources.length + "개"));
+    for (const item of report.sources) {
+      const link = node("a", item);
+      Object.assign(link, {href:item, target:"_blank", rel:"noopener noreferrer"});
+      links.append(link);
+    }
+    content.append(links);
   }
 }
