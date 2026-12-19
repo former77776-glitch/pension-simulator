@@ -238,7 +238,25 @@ function renderChatReport(content, report, lines) {
     }
     return el;
   }
-  let table;
+  article.className = "gwell-report";
+  add(article,"style").textContent = `
+    .gwell-report{max-width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+    .gwell-report h2{border-top:1px solid #8296ab55;padding-top:1.35em}
+    .gwell-report h3{border-left:4px solid #13aa95;padding-left:10px}
+    .gwell-report a{color:inherit;text-underline-offset:4px;text-decoration-color:#13aa95!important}
+    .gwell-report>p:nth-of-type(2),.gwell-report .pick{background:#14b8a612;padding:16px;border:1px solid #14b8a640;border-radius:14px}
+    .gwell-report .picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0}
+    .gwell-report .pick{display:flex;flex-direction:column;text-align:left}
+    .gwell-report .pick ul{padding-left:18px;margin:10px 0 16px;font-size:.94em;flex:1}
+    .gwell-report .pick>a{align-self:flex-start;border-radius:8px;background:#09685e;color:white;padding:6px 12px;text-decoration:none;font-size:.9em}
+    .gwell-report>div:not(.picks){border:1px solid #8996a646;border-radius:12px}
+    .gwell-report th{background:#8198b424;color:inherit}
+    .gwell-report tbody tr:nth-child(even){background:#8198b40e}
+    .gwell-report :is(td,th){padding:11px 12px!important;font-size:inherit;color:inherit}
+    .gwell-report tbody tr:hover{background:#14b8a61a}
+    @media(max-width:600px){.gwell-report{font-size:14px}.gwell-report :is(td,th){padding:9px 6px!important;font-size:13px}}
+  `;
+  let table, picks, pick, list;
   for (const raw of lines) {
     const s = raw.trim();
     if (!s) continue;
@@ -252,6 +270,18 @@ function renderChatReport(content, report, lines) {
     } else {
       table = null;
       const h = s.match(/^(#{1,3}) (.+)/);
+      if (/^\*\*[①②③]/.test(s)) {
+        picks ||= add(article,"div");
+        picks.className = "picks";
+        pick = add(picks,"section");
+        pick.className = "pick";
+        add(pick,"div",s);
+        list = add(pick,"ul");
+        continue;
+      }
+      if (pick && s.startsWith("- ")) { add(list,"li",s.slice(2)); continue; }
+      if (pick && s.startsWith("[매물 상세보기]")) { add(pick,"span",s).replaceWith(...pick.lastChild.childNodes); continue; }
+      picks = pick = null;
       if (h) add(article,"h"+h[1].length,h[2],"margin:1em 0 .4em;font-size:"+[0,1.55,1.3,1.12][h[1].length]+"em;line-height:1.4");
       else add(article,"p",s,"margin:.6em 0;font-size:inherit;color:inherit");
     }
