@@ -88,7 +88,20 @@ async function loadReports() {
     el.textContent = text;
     return el;
   };
-  renderDailyBrief(content, report, node);
+  const prefix = "메모|채팅본문|";
+  let lines = report.listings.filter(x=>x.startsWith(prefix)).map(x=>x.slice(prefix.length));
+  // The first chat edition predates embedded report text.
+  if (!lines.length && report.date === "2026-12-19") {
+    try {
+      const res = await fetch("./reports/2026-12-19.md", {signal:AbortSignal.timeout(5000)});
+      const body = res.ok ? await res.text() : "";
+      if (body.startsWith("# 지웰시티")) lines = body.split("\n");
+    } catch { /* Keep the structured archive available offline. */ }
+    if (request !== reportRequest) return;
+  }
+  if (lines.length && !report.assets.length && !report.purchasePlan.length) {
+    renderChatReport(content, report, lines);
+  } else renderDailyBrief(content, report, node);
 }
 
 // Read only the market section of archived mixed reports.
@@ -200,4 +213,48 @@ function renderDailyBrief(content, report, node) {
     for (const url of sources) links.append(link(url,url));
     content.append(links);
   }
+}
+
+function renderChatReport(content, report, lines) {
+  const article = document.createElement("article");
+  article.style.cssText = "max-width:100%;min-width:0;grid-column:1/-1;line-height:1.7;overflow-wrap:anywhere;text-align:left";
+  function add(parent, tag, value, style) {
+    const el = document.createElement(tag);
+    el.style.cssText = style || "";
+    parent.append(el);
+    if (!value) return el;
+    for (const part of value.split(/(\*\*.+?\*\*|\[[^\]]+\]\(https:\/\/[^\s)]+\))/g)) {
+      const m = part.match(/^\[([^\]]+)\]\((https:\/\/[^\s)]+)\)$/);
+      if (m && report.sources.includes(m[2])) {
+        const a = document.createElement("a");
+        Object.assign(a,{href:m[2],textContent:m[1],target:"_blank",rel:"noopener noreferrer"});
+        a.style.textDecoration = "underline";
+        el.append(a);
+      } else if (part.startsWith("**") && part.endsWith("**")) {
+        const bold = document.createElement("strong");
+        bold.textContent = part.slice(2,-2);
+        el.append(bold);
+      } else el.append(part);
+    }
+    return el;
+  }
+  let table;
+  for (const raw of lines) {
+    const s = raw.trim();
+    if (!s) continue;
+    if (s.startsWith("|") && s.endsWith("|")) {
+      const cells = s.slice(1,-1).split("|").map(x=>x.trim());
+      if (cells.every(x=>/^:?-+:?$/.test(x))) continue;
+      const header = !table;
+      if (header) table = add(add(article,"div","","overflow-x:auto;margin:12px 0"),"table","","width:100%;border-collapse:collapse;font:inherit;color:inherit");
+      const row = (header ? table.createTHead() : table.tBodies[0] || table.createTBody()).insertRow();
+      cells.forEach((v,i)=>add(row,header?"th":"td",v,"padding:9px 5px;border-bottom:1px solid #8996a64d;white-space:nowrap;text-align:"+(i?"right":"left")));
+    } else {
+      table = null;
+      const h = s.match(/^(#{1,3}) (.+)/);
+      if (h) add(article,"h"+h[1].length,h[2],"margin:1em 0 .4em;font-size:"+[0,1.55,1.3,1.12][h[1].length]+"em;line-height:1.4");
+      else add(article,"p",s,"margin:.6em 0;font-size:inherit;color:inherit");
+    }
+  }
+  content.replaceChildren(article);
 }
