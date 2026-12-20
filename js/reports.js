@@ -378,8 +378,21 @@ function organizeGwell(article, report, add) {
     .gwell-report .tools output{margin-left:auto;font-weight:700}
     .gwell-report .inventory{max-height:68vh;overflow:auto;border:1px solid #8296ab55;border-radius:10px}
     .gwell-report .inventory th{position:sticky;top:0;background:#e7eff6!important;color:#163451!important;z-index:1}
+    #reportContent .inventory th[aria-sort]{padding:0!important}
+    .gwell-report .inventory .price-sort{display:block;width:100%;min-height:44px;padding:10px 9px;cursor:pointer;background:transparent;color:inherit;font:inherit;font-weight:700;border:none;white-space:nowrap;border-radius:0}
+    .gwell-report .inventory .price-sort:hover,.gwell-report .inventory .price-sort:focus-visible{background:#c3e5ee}
+    .gwell-report .inventory th[aria-sort]:not([aria-sort="none"]) .price-sort{background:#09685e;color:white}
+    #reportContent .inventory tbody td:nth-child(n+3):nth-child(-n+5){text-align:right!important}
+    #reportContent .inventory tbody td:nth-child(3){font-weight:700}
+    .gwell-report .inventory table{min-width:max-content}
     .gwell-report .inventory td:last-child a{font-weight:600;text-decoration:underline}
     .gwell-report .grade{font-weight:700;padding:2px 5px;border-radius:5px}
+    #reportContent .gwell-report .tools button.grade{cursor:pointer;font-size:14px;border:2px solid transparent;padding:6px 12px;width:auto}
+    #reportContent .gwell-report .tools button.grade:is(:hover,[aria-pressed="true"]){border-color:currentColor}
+    #reportContent .gwell-report .tools button.grade[aria-pressed="true"]::before{content:"✓ "}
+    #reportContent .gwell-report .tools button.royal{color:#006455;background:#daf6eb}
+    #reportContent .gwell-report .tools button.normal{color:#234fa2;background:#e6efff}
+    #reportContent .gwell-report .tools button.avoid{color:#a03827;background:#ffebe6}
     .gwell-report .royal{color:#006455;background:#daf6eb}
     .gwell-report .normal{color:#234fa2;background:#e6efff}
     .gwell-report .avoid{color:#a03827;background:#ffebe6}
@@ -476,12 +489,12 @@ function organizeGwell(article, report, add) {
           add(info,"div","개별 광고 링크 미확인");
         }
       }
-      if (full) enableGwellFilters(table,rows,add);
+      if (full) enableGwellFilters(table,rows,add,legend);
     }
   }
 }
 
-function enableGwellFilters(table,rows,add) {
+function enableGwellFilters(table,rows,add,legend) {
   const wrap = table.parentElement;
   wrap.className = "inventory";
   const tools = add(wrap.parentElement,"div");
@@ -494,25 +507,60 @@ function enableGwellFilters(table,rows,add) {
     input.onchange = refresh;
     return input;
   }
-  add(tools,"small","가격 범위는 최저 호가 기준");
-  const sort = select("정렬",["호가 오름차순","기준가 오름차순","차액 오름차순","호가 내림차순","기준가 내림차순","차액 내림차순"]);
-  const filters = Object.entries({grade:"동 분류",dong:"동",level:"층",dir:"향"}).map(([key,label])=>{
+  let column = 2, sign = 1;
+  const headers = table.tHead.rows[0].cells;
+  const buttons = ["호가(억)", "기준가(억)", "차액(만)"].map((label,i)=>{
+    const key = i+2;
+    const th = headers[key];
+    th.replaceChildren();
+    const button = add(th,"button");
+    button.className = "price-sort";
+    button.type = "button";
+    button.onclick = ()=>{
+      sign = column === key ? -sign : 1;
+      column = key;
+      refresh();
+    };
+    return {key,th,button,label};
+  });
+  const filters = Object.entries({dong:"동",level:"층",dir:"향"}).map(([key,label])=>{
     const values = [...new Set(rows.map(row=>row.dataset[key]).filter(Boolean))].sort();
     return [key,select(label,["전체 "+label,...values])];
+  });
+  let grade = "";
+  const gradeButtons = [...legend.children].map(badge=>{
+    const button = add(legend,"button",badge.textContent);
+    button.className = badge.className;
+    button.type = "button";
+    button.onclick = ()=>{
+      grade = grade===button.textContent ? "" : button.textContent;
+      refresh();
+    };
+    badge.remove();
+    return button;
   });
   const reset = add(tools,"button","초기화");
   reset.type = "button";
   reset.onclick = ()=>{
+    grade = "";
+    wrap.scrollLeft = 0;
+    column = 2;
+    sign = 1;
     tools.querySelectorAll("select").forEach(el=>el.selectedIndex=0);
     refresh();
   };
   const count = add(tools,"output");
   const body = table.tBodies[0] || table.createTBody();
   function refresh() {
-    const column = 2+sort.selectedIndex%3;
-    const sign = sort.selectedIndex<3 ? 1 : -1;
+    for (const {key,th,button,label} of buttons) {
+      const active = key === column;
+      th.setAttribute("aria-sort", active ? (sign===1 ? "ascending" : "descending") : "none");
+      button.textContent = label+" "+(active ? (sign===1 ? "↑" : "↓") : "↕");
+      button.title = label+" "+(active && sign===1 ? "내림차순" : "오름차순")+" 정렬";
+    }
     const price = row=>parseFloat((row.cells[column]?.textContent || "").replace(/[,*\s]/g,"").replace(/−/g,"-"));
-    const visible = rows.filter(row=>filters.every(([key,input])=>!input.selectedIndex || row.dataset[key]===input.value));
+    gradeButtons.forEach(button=>button.setAttribute("aria-pressed",String(button.textContent===grade)));
+    const visible = rows.filter(row=>(!grade || row.dataset.grade===grade) && filters.every(([key,input])=>!input.selectedIndex || row.dataset[key]===input.value));
     visible.sort((a,b)=>{
       const x=price(a), y=price(b);
       return Number.isNaN(x)||Number.isNaN(y) ? Number(Number.isNaN(x))-Number(Number.isNaN(y)) : sign*(x-y);
