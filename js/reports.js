@@ -690,6 +690,7 @@ async function drawGwellHistory(zone, date) {
       series.forEach((points,i)=>{
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
+        const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
         let legend,domain;
         if(i===2){
           const end=Date.parse(date);
@@ -729,11 +730,16 @@ async function drawGwellHistory(zone, date) {
         }
         if(i===2){
           const tools=el(box,"div","","gw-bar");
-          el(tools,"small",iso(domain[0])+" ~ "+iso(domain[1])+" · 좌우 드래그로 확대");
+          el(tools,"small",iso(domain[0])+" ~ "+iso(domain[1])+" · 좌우 드래그로 확대"+(zoom?" · 우클릭으로 초기화":""));
           if(zoom){
             const reset=el(tools,"button","확대 초기화");
             reset.type="button";
-            reset.onclick=()=>{zoom=null;render(period);};
+            reset.onclick=resetZoom;
+            box.oncontextmenu=e=>{
+              if(points.length && !e.target.closest("svg"))return;
+              e.preventDefault();
+              resetZoom();
+            };
           }
         }
         // Gaussian moving average. Widen the window for sparse building samples.
@@ -909,7 +915,7 @@ async function drawGwellHistory(zone, date) {
                     begin+Math.ceil(offset(Math.max(a,b)))*dayMs];
               render(period);
             };
-            svg.ondblclick=()=>{if(zoom){zoom=null;render(period);}};
+            svg.ondblclick=resetZoom;
           }
           svg.onkeydown=e=>{
             if(!["ArrowLeft","ArrowRight"].includes(e.key))return;
