@@ -702,7 +702,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       return b;
     });
     const selectedDongs=new Set();
-    let zoom=null, fixedY=true, combined=true;
+    let zoom=null, combined=true;
     const history=gwellSeries(db,date,2)[2];
     const curves=new Map();
     function curveFor(selection){
@@ -736,7 +736,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
         const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
-        let legend,domain,allSales=[],trend=[],market=[],axisCurve=[];
+        let legend,domain,allSales=[],trend=[],market=[];
         let inView=()=>true;
         if(i===2){
           const end=Date.parse(date);
@@ -789,18 +789,12 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
           }
           if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
           trend=curveFor(selectedDongs).filter(([t])=>inView(t));
-          axisCurve=fixedY?curveFor(new Set()).filter(([t])=>inView(t)):trend;
           if(trend.length)el(legend,"span","━ 가중 이동평균 · 60일 초과 공백은 점선").style.color="#d97706";
           const options=el(box,"div","","gw-bar");
-          for(const [name,active,action] of [
-            ["Y축 고정",fixedY,()=>fixedY=true],["Y축 자동",!fixedY,()=>fixedY=false],
-            ["단지 전체 호가·매물 수",combined,()=>combined=!combined]
-          ]){
-            const b=el(options,"button",name);
-            b.type="button";
-            b.setAttribute("aria-pressed",String(active));
-            b.onclick=()=>{action();render(period);};
-          }
+          const overlay=el(options,"button","단지 전체 호가·매물 수");
+          overlay.type="button";
+          overlay.setAttribute("aria-pressed",String(combined));
+          overlay.onclick=()=>{combined=!combined;render(period);};
           if(market.length){
             const key=el(box,"small");
             el(key,"span","━ 최저 호가　").style.color="#287bd9";
@@ -863,8 +857,8 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
           const color=["#139785","#4384d0","#9870cc"][i];
           const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
           const range=i===2?[
-            ...(fixedY?allSales.map(p=>p[1]):values),
-            ...axisCurve.map(p=>p[1]),...market.flatMap(p=>p.slice(2).filter(Number.isFinite))
+            ...values,
+            ...trend.map(p=>p[1]),...market.flatMap(p=>p.slice(2).filter(Number.isFinite))
           ]:values;
           if(!range.length)range.push(0);
           const min=Math.min(...range), max=Math.max(...range);
