@@ -678,7 +678,8 @@ async function drawGwellHistory(zone, date) {
       b.onclick=()=>{zoom=null;render(i);};
       return b;
     });
-    let selectedDong = 0, zoom=null;
+    const selectedDongs=new Set();
+    let zoom=null;
     const dayMs=86400000;
     const iso=t=>new Date(t).toISOString().slice(0,10);
     const dongLabel=d=>d===0?"전체":d?d+"동":"동 미확인";
@@ -704,29 +705,41 @@ async function drawGwellHistory(zone, date) {
         if(i===2){
           const allSales=points;
           const controls=el(box,"div","","gw-bar gw-dongs");
-          controls.setAttribute("aria-label","실거래 동 선택");
+          controls.setAttribute("aria-label","실거래 동 선택 (복수 선택 가능)");
           controls.setAttribute("role","group");
           const choices=[0,101,102,103,104,105,106,107,108,109,null];
           for(const dong of choices){
             const n=dong===0?allSales.length:allSales.filter(p=>p[3]===dong).length;
             const button=el(controls,"button",dongLabel(dong)+" "+n);
             button.type="button";
-            button.setAttribute("aria-pressed",String(dong===selectedDong));
+            button.setAttribute("aria-pressed",String(dong===0 ? !selectedDongs.size : selectedDongs.has(dong)));
             if(dong)button.setAttribute("style","border-bottom:3px solid "+dongColor(dong));
             button.onclick=()=>{
-              selectedDong=selectedDong===dong?0:dong;
+              if(dong===0)selectedDongs.clear();
+              else if(selectedDongs.has(dong))selectedDongs.delete(dong);
+              else selectedDongs.add(dong);
               render(period);
-              grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(selectedDong)]?.focus({preventScroll:true});
+              grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(dong)]?.focus({preventScroll:true});
             };
           }
+          const clear=el(controls,"button","동 선택 초기화");
+          clear.type="button";
+          clear.disabled=!selectedDongs.size;
+          clear.style.marginLeft="auto";
+          clear.onclick=()=>{
+            selectedDongs.clear();
+            render(period);
+            grid.querySelector(".gw-dongs button")?.focus({preventScroll:true});
+          };
           legend=el(box,"small","로얄동 · 일반동 · 비선호동 · 동 미확인");
           legend.replaceChildren();
           for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
             el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
             legend.append(name+"　");
           }
-          if(selectedDong!==0)points=allSales.filter(p=>p[3]===selectedDong);
-          el(box,"span",dongLabel(selectedDong)+" 최근 거래");
+          if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
+          const selection=choices.filter(d=>selectedDongs.has(d)).map(dongLabel).join(" · ");
+          el(box,"span",(selection||"전체")+" 최근 거래");
         }
         if(i===2){
           const tools=el(box,"div","","gw-bar");
