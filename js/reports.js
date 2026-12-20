@@ -628,7 +628,7 @@ function gwellSeries(db, end, period) {
   return [
     asks.filter(([,v])=>Number.isInteger(v[0])&&v[0]>=0).map(([d,v])=>[d,v[0]]),
     asks.filter(([,v])=>Number.isFinite(v[1])&&v[1]>0).map(([d,v])=>[d,v[1]/10000]),
-    sales.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,f,p])=>[d,p/10000,f])
+    sales.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,f,p,dong])=>[d,p/10000,f,dong??null])
   ];
 }
 
@@ -658,6 +658,7 @@ async function drawGwellHistory(zone, date) {
       ".gw-history .gw-bar strong{margin-right:auto;font-size:16px}",
       ".gw-history .gw-bar button{font-size:13px;min-height:32px;padding:4px 10px;background:#8398af1c;color:inherit;border-radius:8px}",
       ".gw-history button[aria-pressed=true]{background:#09685e;color:white}",
+      ".gw-history .gw-dongs{margin:8px 0}.gw-history .gw-dongs button{width:auto;min-width:0;white-space:nowrap;padding:3px 7px}",
       ".gw-history .gw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}",
       ".gw-history .gw-box{border:1px solid #8296ab55;border-radius:12px;padding:12px;min-width:0}",
       ".gw-history .gw-box:last-child{grid-column:1/-1}",
@@ -677,6 +678,9 @@ async function drawGwellHistory(zone, date) {
       b.onclick=()=>render(i);
       return b;
     });
+    let selectedDong = 0;
+    const dongLabel=d=>d===0?"전체":d?d+"동":"동 미확인";
+    const dongColor=d=>!d?"#818b9d":[101,102,108,109].includes(d)?"#098571":[105,106].includes(d)?"#ce6244":"#3874cf";
     function render(period) {
       buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===period)));
       grid.replaceChildren();
@@ -684,6 +688,33 @@ async function drawGwellHistory(zone, date) {
       series.forEach((points,i)=>{
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
+        if(i===2){
+          const allSales=points;
+          const controls=el(box,"div","","gw-bar gw-dongs");
+          controls.setAttribute("aria-label","실거래 동 선택");
+          controls.setAttribute("role","group");
+          const choices=[0,101,102,103,104,105,106,107,108,109,null];
+          for(const dong of choices){
+            const n=dong===0?allSales.length:allSales.filter(p=>p[3]===dong).length;
+            const button=el(controls,"button",dongLabel(dong)+" "+n);
+            button.type="button";
+            button.setAttribute("aria-pressed",String(dong===selectedDong));
+            if(dong)button.setAttribute("style","border-bottom:3px solid "+dongColor(dong));
+            button.onclick=()=>{
+              selectedDong=selectedDong===dong?0:dong;
+              render(period);
+              grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(selectedDong)]?.focus({preventScroll:true});
+            };
+          }
+          const legend=el(box,"small","로얄동 · 일반동 · 비선호동 · 동 미확인");
+          legend.replaceChildren();
+          for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
+            el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
+            legend.append(name+"　");
+          }
+          if(selectedDong!==0)points=allSales.filter(p=>p[3]===selectedDong);
+          el(box,"span",dongLabel(selectedDong)+" 최근 거래");
+        }
         const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
         el(box,"span",label);
         if(!points.length){el(box,"small","해당 기간 기록 없음");return;}
@@ -694,8 +725,8 @@ async function drawGwellHistory(zone, date) {
         box.append(svg);
         const output=el(box,"output");
         const show=k=>{
-          const [d,v,f]=points[k];
-          output.textContent=d+"  ·  "+(f?f+"층  ·  ":"")+fmt(v);
+          const [d,v,f,dong]=points[k];
+          output.textContent=d+"  ·  "+(f?dongLabel(dong)+"  ·  "+f+"층  ·  ":"")+fmt(v);
         };
         show(points.length-1);
         const draw=()=>{
@@ -737,11 +768,12 @@ async function drawGwellHistory(zone, date) {
               last=px;
             }
           });
-          const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:color,opacity:.9}));
+          const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:i===2?dongColor(points[k][3]):color,opacity:.9}));
           let selected=points.length-1;
           const ring=shape("circle",{r:6,stroke:color,fill:"none","stroke-width":2});
           function pick(k){
             selected=k;
+            if(i===2)ring.setAttribute("stroke",dongColor(points[k][3]));
             ring.setAttribute("cx",x(k));
             ring.setAttribute("cy",y(values[k]));
             show(k);
@@ -769,7 +801,8 @@ async function drawGwellHistory(zone, date) {
       foot.replaceChildren();
       if(db.asOf<date) foot.append("기록 기준일 "+db.asOf+" · ");
       foot.append("매물은 네이버 부동산 · 실거래는 국토교통부 신고 자료 ");
-      ["거래 내역","교차 확인"].forEach((label,i)=>{
+      ["거래 내역","교차 확인",null,"동별 등기"].forEach((label,i)=>{
+        if(!label||!db.sources[i])return;
         const url=new URL(db.sources[i]);
         if(url.protocol!=="https:")return;
         if(i)foot.append(" · ");
