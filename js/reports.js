@@ -750,6 +750,14 @@ async function drawGwellHistory(zone, date) {
       return b;
     });
     const selectedDongs=new Set();
+    const latestListing=gwellSeries(db,date,2)[0].at(-1);
+    const latestTime=latestListing?Date.parse(latestListing[0]):null;
+    const accent="#087c91";
+    if(latestListing){
+      const [day,n]=latestListing;
+      const badge=el(bar,"span",(day===date?"최신":day)+" 매물 "+n+"개");
+      badge.setAttribute("style","margin-left:auto;padding:5px 11px;border-radius:8px;background:"+accent+";color:white;font-size:15px;font-weight:700;white-space:nowrap");
+    }
     let zoom=null;
     const aptgin=gwellAptginCounts();
     const history=gwellSeries(db,date,2)[2];
@@ -875,7 +883,8 @@ async function drawGwellHistory(zone, date) {
         const step=Math.max(.05,Math.ceil((max-min)*5)/20);
         const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
         const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
-        const left=44,right=w-38,bottom=h-26;
+        const highlight=bars.some(([t])=>t===latestTime);
+        const left=44,right=w-(highlight?58:42),bottom=h-26;
         const [begin,end]=domain||[times[0],times.at(-1)];
         const at=t=>begin===end?(left+right)/2:left+(right-left)*(t-begin)/(end-begin);
         const x=k=>at(times[k]);
@@ -896,16 +905,25 @@ async function drawGwellHistory(zone, date) {
         const drawn=[];
         if(bars.length){
           const peak=Math.max(10,Math.ceil(Math.max(...bars.map(p=>p[1]))/10)*10);
-          const height=bottom-14;
+          const height=bottom-(highlight?36:14);
           for(const ratio of [0,.5,1]){
-            shape("text",{...font,x:right+6,y:bottom-height*ratio+4,fill:barColor},peak*ratio+"개");
+            shape("text",{...font,x:right+(highlight?20:10),y:bottom-height*ratio+4,fill:barColor},peak*ratio+"개");
           }
           for(const [t,n,caption,days] of bars){
-            const width=Math.max(1.3,Math.min(20,.72*days*dayMs*(right-left)/(end-begin)));
-            const top=bottom-height*n/peak,px=at(t);
+            const current=t===latestTime;
+            const dayWidth=(right-left)*dayMs/(end-begin);
+            const width=Math.max(current?14:1.3,Math.min(20,.72*days*dayWidth));
+            const top=bottom-height*n/peak;
+            // Expand toward the right gutter so yesterday's bar remains visible.
+            const px=at(t)+(current?Math.max(0,(width-dayWidth)/2):0);
             const value="매물 "+n+(days===1?"개":"건");
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
-              fill:barColor,opacity:.21,"aria-label":caption+" "+value});
+              fill:current?accent:barColor,opacity:current ? .84 : .21,"aria-label":caption+" "+value});
+            if(current){
+              const cx=Math.min(right-10,Math.max(34,px));
+              shape("rect",{x:cx-25,y:top-29,width:50,height:24,rx:6,fill:accent});
+              shape("text",{x:cx,y:top-12,"text-anchor":"middle","font-size":14,"font-weight":700,fill:"white"},n+"개");
+            }
             drawn.push({px,top,width,caption,value});
           }
         }
