@@ -912,13 +912,13 @@ async function drawGwellHistory(zone, date) {
           for(const [t,n,caption,days] of bars){
             const current=t===latestTime;
             const dayWidth=(right-left)*dayMs/(end-begin);
-            const width=Math.max(current?14:1.3,Math.min(20,.72*days*dayWidth));
+            const width=Math.max(1.3,Math.min(20,.72*days*dayWidth));
             const top=bottom-height*n/peak;
-            // Expand toward the right gutter so yesterday's bar remains visible.
-            const px=at(t)+(current?Math.max(0,(width-dayWidth)/2):0);
+            const px=at(t);
             const value="매물 "+n+(days===1?"개":"건");
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
-              fill:current?accent:barColor,opacity:current ? .84 : .21,"aria-label":caption+" "+value});
+              fill:barColor,"fill-opacity":current ? .6 : .21,
+              stroke:current?barColor:"none","stroke-width":.8,"aria-label":caption+" "+value});
             drawn.push({px,top,width,caption,value});
           }
         }
