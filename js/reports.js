@@ -619,7 +619,7 @@ function enableGwellFilters(table,rows,add,legend) {
 
 function gwellSeries(db, end, period) {
   const from = new Date(end+"T00:00:00Z");
-  from.setUTCFullYear(from.getUTCFullYear()-(period===3?3:1));
+  from.setUTCFullYear(from.getUTCFullYear()-(period===3?2:1));
   from.setUTCDate(from.getUTCDate()+1);
   const start = period===0 || period===3 ? from.toISOString().slice(0,10) : period===1 ? end.slice(0,4)+"-01-01" : "";
   const include = d=>isReportDate(d) && d>=start && d<=end;
@@ -672,7 +672,7 @@ async function drawGwellHistory(zone, date) {
     el(bar,"strong","지웰 1차 38평 · 매물과 실거래");
     const grid=el(panel,"div","","gw-grid");
     const foot=el(panel,"small");
-    const buttons=["최근 1년","올해","전체","최근 3년"].map((label,i)=>{
+    const buttons=["최근 1년","올해","전체","최근 2년"].map((label,i)=>{
       const b=el(bar,"button",label);
       b.type="button";
       b.onclick=()=>{zoom=null;render(i);};
@@ -696,7 +696,7 @@ async function drawGwellHistory(zone, date) {
         if(i===2){
           const end=Date.parse(date);
           const start=new Date(end);
-          start.setUTCFullYear(start.getUTCFullYear()-(period===3?3:1));
+          start.setUTCFullYear(start.getUTCFullYear()-(period===3?2:1));
           const from=period===1?Date.parse(date.slice(0,4)+"-01-01"):
             period===2?Date.parse(points[0]?.[0]||date):+start+dayMs;
           domain=zoom || [Math.min(from,end-dayMs),end];
