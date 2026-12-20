@@ -619,9 +619,9 @@ function enableGwellFilters(table,rows,add,legend) {
 
 function gwellSeries(db, end, period) {
   const from = new Date(end+"T00:00:00Z");
-  from.setUTCFullYear(from.getUTCFullYear()-1);
+  from.setUTCFullYear(from.getUTCFullYear()-(period===3?3:1));
   from.setUTCDate(from.getUTCDate()+1);
-  const start = period===0 ? from.toISOString().slice(0,10) : period===1 ? end.slice(0,4)+"-01-01" : "";
+  const start = period===0 || period===3 ? from.toISOString().slice(0,10) : period===1 ? end.slice(0,4)+"-01-01" : "";
   const include = d=>isReportDate(d) && d>=start && d<=end;
   const sales = db.sales.filter(([d,f,p])=>include(d)&&Number.isInteger(f)&&Number.isFinite(p)&&p>0);
   const asks = Object.entries(db.listings).filter(([d])=>include(d)).sort(([a],[b])=>a.localeCompare(b));
@@ -672,13 +672,15 @@ async function drawGwellHistory(zone, date) {
     el(bar,"strong","지웰 1차 38평 · 매물과 실거래");
     const grid=el(panel,"div","","gw-grid");
     const foot=el(panel,"small");
-    const buttons=["최근 1년","올해","전체"].map((label,i)=>{
+    const buttons=["최근 1년","올해","전체","최근 3년"].map((label,i)=>{
       const b=el(bar,"button",label);
       b.type="button";
-      b.onclick=()=>render(i);
+      b.onclick=()=>{zoom=null;render(i);};
       return b;
     });
-    let selectedDong = 0;
+    let selectedDong = 0, zoom=null;
+    const dayMs=86400000;
+    const iso=t=>new Date(t).toISOString().slice(0,10);
     const dongLabel=d=>d===0?"전체":d?d+"동":"동 미확인";
     const dongColor=d=>!d?"#818b9d":[101,102,108,109].includes(d)?"#098571":[105,106].includes(d)?"#ce6244":"#3874cf";
     function render(period) {
@@ -688,7 +690,16 @@ async function drawGwellHistory(zone, date) {
       series.forEach((points,i)=>{
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
-        let legend;
+        let legend,domain;
+        if(i===2){
+          const end=Date.parse(date);
+          const start=new Date(end);
+          start.setUTCFullYear(start.getUTCFullYear()-(period===3?3:1));
+          const from=period===1?Date.parse(date.slice(0,4)+"-01-01"):
+            period===2?Date.parse(points[0]?.[0]||date):+start+dayMs;
+          domain=zoom || [Math.min(from,end-dayMs),end];
+          points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
+        }
         if(i===2){
           const allSales=points;
           const controls=el(box,"div","","gw-bar gw-dongs");
@@ -716,21 +727,33 @@ async function drawGwellHistory(zone, date) {
           if(selectedDong!==0)points=allSales.filter(p=>p[3]===selectedDong);
           el(box,"span",dongLabel(selectedDong)+" 최근 거래");
         }
-        // Fit each sale by elapsed days, after applying both filters.
-        let trend=null;
-        if(i===2 && points.length>1 && points[0][0]!==points.at(-1)[0]){
-          const start=Date.parse(points[0][0]);
-          const days=points.map(([d])=>(Date.parse(d)-start)/86400000);
-          const meanDay=days.reduce((a,b)=>a+b,0)/points.length;
-          const meanPrice=points.reduce((sum,p)=>sum+p[1],0)/points.length;
-          let covariance=0,variance=0;
-          days.forEach((day,k)=>{
-            const delta=day-meanDay;
-            covariance+=delta*(points[k][1]-meanPrice);
-            variance+=delta*delta;
-          });
-          trend=[0,days.at(-1)].map(day=>meanPrice+(day-meanDay)*covariance/variance);
-          el(legend,"span","┄ 선형 추세선").setAttribute("style","color:#d97706");
+        if(i===2){
+          const tools=el(box,"div","","gw-bar");
+          el(tools,"small",iso(domain[0])+" ~ "+iso(domain[1])+" · 좌우 드래그로 확대");
+          if(zoom){
+            const reset=el(tools,"button","확대 초기화");
+            reset.type="button";
+            reset.onclick=()=>{zoom=null;render(period);};
+          }
+        }
+        // Gaussian moving average. Widen the window for sparse building samples.
+        const trend=[];
+        if(i===2 && points.length>=2 && points[0][0]!==points.at(-1)[0]){
+          const days=points.map(([d])=>Date.parse(d)/dayMs);
+          const span=days.at(-1)-days[0];
+          const width=Math.min(span/3,Math.max(7,Math.min(30,span/16),2*span/points.length));
+          const steps=Math.min(400,span);
+          for(let j=0;j<=steps;j++){
+            const t=days[0]+span*j/steps;
+            let sum=0,total=0;
+            days.forEach((day,k)=>{
+              const weight=Math.exp(-0.5*((day-t)/width)**2);
+              sum+=points[k][1]*weight;
+              total+=weight;
+            });
+            if(total>0)trend.push([t*dayMs,sum/total]);
+          }
+          el(legend,"span","━ 가중 이동평균").setAttribute("style","color:#d97706");
         }
         const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
         el(box,"span",label);
@@ -767,13 +790,15 @@ async function drawGwellHistory(zone, date) {
           }
           const color=["#139785","#4384d0","#9870cc"][i];
           const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
-          const range=trend?values.concat(trend):values;
+          const range=values;
           const min=Math.min(...range), max=Math.max(...range);
           const step=i===0 ? Math.max(1,Math.ceil((max-min)/4)) : Math.max(.05,Math.ceil((max-min)*5)/20);
           const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
           const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
           const left=44,right=w-19,bottom=h-26;
-          const x=k=>times.at(-1)===times[0]?(left+right)/2:left+(right-left)*(times[k]-times[0])/(times.at(-1)-times[0]);
+          const [begin,end]=domain||[times[0],times.at(-1)];
+          const at=t=>begin===end?(left+right)/2:left+(right-left)*(t-begin)/(end-begin);
+          const x=k=>at(times[k]);
           const y=v=>bottom-(bottom-14)*(v-lo)/(step*ticks);
           const font={fill:"currentColor","font-size":11,opacity:.8};
           for(let n=0;n<=ticks;n++){
@@ -781,9 +806,16 @@ async function drawGwellHistory(zone, date) {
             shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
             shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},i?v.toFixed(2):String(v));
           }
-          if(trend) shape("line",{
-            x1:left,x2:right,y1:y(trend[0]),y2:y(trend[1]),
-            stroke:"#d97706","stroke-width":2,"stroke-dasharray":"6 4",
+          if(i===2){
+            const count=Math.max(1,Math.min(Math.floor((right-left-48)/72),Math.round((end-begin)/dayMs)));
+            for(let j=0;j<=count;j++){
+              const t=begin+Math.round((end-begin)/dayMs*j/count)*dayMs;
+              shape("text",{...font,x:Math.min(w-28,at(t)),y:h-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
+            }
+          }
+          if(trend.length)shape("path",{
+            d:trend.map(([t,v],j)=>(j?"L":"M")+at(t)+","+y(v)).join(" "),
+            stroke:"#d97706","stroke-width":2.5,fill:"none","stroke-linejoin":"round",
             "pointer-events":"none"
           });
           let last=-100;
@@ -791,7 +823,7 @@ async function drawGwellHistory(zone, date) {
             const px=x(k),py=y(v);
             if(i!==2 && k && times[k]-times[k-1]===86400000)
               shape("line",{x1:x(k-1),x2:px,y1:y(values[k-1]),y2:py,stroke:color,"stroke-width":2});
-            if(k===points.length-1 || (px-last>64 && right-px>62)){
+            if(i!==2 && (k===points.length-1 || (px-last>64 && right-px>62))){
               shape("text",{...font,x:px,y:h-5,"text-anchor":"middle"},d.slice(5).replace("-","/"));
               last=px;
             }
@@ -838,6 +870,47 @@ async function drawGwellHistory(zone, date) {
             });
             pick(idx);
           };
+          if(i===2){
+            svg.style.userSelect="none";
+            svg.style.cursor="crosshair";
+            const band=shape("rect",{y:14,height:bottom-14,width:0,fill:"#4384d0",opacity:.22,"pointer-events":"none"});
+            const hover=svg.onpointermove, cancel=svg.onpointercancel;
+            let drag=null;
+            const position=e=>{
+              const rect=svg.getBoundingClientRect();
+              return Math.max(left,Math.min(right,(e.clientX-rect.left)*w/rect.width));
+            };
+            svg.onpointerdown=e=>{
+              if(e.button!==0 || e.isPrimary===false)return;
+              hover(e);
+              if(e.pointerType!=="mouse")return;
+              svg.setPointerCapture(e.pointerId);
+              drag={id:e.pointerId,x:position(e)};
+            };
+            svg.onpointermove=e=>{
+              if(!drag)return hover(e);
+              if(e.pointerId!==drag.id)return;
+              const px=position(e);
+              band.setAttribute("x",Math.min(drag.x,px));
+              band.setAttribute("width",Math.abs(px-drag.x));
+              if(Math.abs(px-drag.x)>5)cancel();
+            };
+            svg.onlostpointercapture=svg.onpointercancel=()=>{
+              if(drag){drag=null;band.setAttribute("width",0);cancel();}
+            };
+            svg.onpointerup=e=>{
+              if(!drag||drag.id!==e.pointerId)return;
+              const a=drag.x,b=position(e);
+              drag=null;
+              band.setAttribute("width",0);
+              if(Math.abs(a-b)<8)return;
+              const offset=x=>(x-left)/(right-left)*((end-begin)/dayMs);
+              zoom=[begin+Math.floor(offset(Math.min(a,b)))*dayMs,
+                    begin+Math.ceil(offset(Math.max(a,b)))*dayMs];
+              render(period);
+            };
+            svg.ondblclick=()=>{if(zoom){zoom=null;render(period);}};
+          }
           svg.onkeydown=e=>{
             if(!["ArrowLeft","ArrowRight"].includes(e.key))return;
             e.preventDefault();
@@ -858,7 +931,7 @@ async function drawGwellHistory(zone, date) {
         Object.assign(el(foot,"a",label),{href:url.href,target:"_blank",rel:"noopener noreferrer"});
       });
     }
-    render(0);
+    render(3);
     if(typeof ResizeObserver==="function"){
       let width;
       const observer=new ResizeObserver(([entry])=>{
