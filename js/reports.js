@@ -362,6 +362,8 @@ function renderChatReport(content, report, lines) {
   }
   organizeGwell(article, report, add);
   content.replaceChildren(article);
+  const summaryZone = article.querySelector(".zone");
+  if (summaryZone) drawGwellHistory(summaryZone,report.date);
 }
 
 function organizeGwell(article, report, add) {
@@ -613,4 +615,180 @@ function enableGwellFilters(table,rows,add,legend) {
     wrap.scrollTop = 0;
   }
   refresh();
+}
+
+function gwellSeries(db, end, period) {
+  const from = new Date(end+"T00:00:00Z");
+  from.setUTCFullYear(from.getUTCFullYear()-1);
+  from.setUTCDate(from.getUTCDate()+1);
+  const start = period===0 ? from.toISOString().slice(0,10) : period===1 ? end.slice(0,4)+"-01-01" : "";
+  const include = d=>isReportDate(d) && d>=start && d<=end;
+  const sales = db.sales.filter(([d,f,p])=>include(d)&&Number.isInteger(f)&&Number.isFinite(p)&&p>0);
+  const asks = Object.entries(db.listings).filter(([d])=>include(d)).sort(([a],[b])=>a.localeCompare(b));
+  return [
+    asks.filter(([,v])=>Number.isInteger(v[0])&&v[0]>=0).map(([d,v])=>[d,v[0]]),
+    asks.filter(([,v])=>Number.isFinite(v[1])&&v[1]>0).map(([d,v])=>[d,v[1]/10000]),
+    sales.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,f,p])=>[d,p/10000,f])
+  ];
+}
+
+async function drawGwellHistory(zone, date) {
+  const el = (parent,tag,text="",cls="")=>{
+    const n=document.createElement(tag);
+    n.className=cls;
+    n.textContent=text;
+    parent.append(n);
+    return n;
+  };
+  const panel=document.createElement("div");
+  panel.className="gw-history";
+  const firstHeading=zone.querySelector("h3");
+  if(firstHeading) firstHeading.before(panel);
+  else zone.append(panel);
+  const status=el(panel,"small","시세 기록을 불러오는 중입니다.");
+  try {
+    const res=await fetch("./reports/gwell-history.json",{cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if(!res.ok) throw Error();
+    const db=await res.json();
+    if(db.area!==99.126 || db.unit!=="만원") throw Error();
+    panel.replaceChildren();
+    el(panel,"style").textContent = [
+      ".gw-history{margin:18px 0 25px;font-variant-numeric:tabular-nums}",
+      ".gw-history .gw-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px}",
+      ".gw-history .gw-bar strong{margin-right:auto;font-size:16px}",
+      ".gw-history .gw-bar button{font-size:13px;min-height:32px;padding:4px 10px;background:#8398af1c;color:inherit;border-radius:8px}",
+      ".gw-history button[aria-pressed=true]{background:#09685e;color:white}",
+      ".gw-history .gw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}",
+      ".gw-history .gw-box{border:1px solid #8296ab55;border-radius:12px;padding:12px;min-width:0}",
+      ".gw-history .gw-box:last-child{grid-column:1/-1}",
+      ".gw-history .gw-box b{font-size:18px;margin-left:8px}",
+      ".gw-history svg{display:block;width:100%;overflow:visible;touch-action:pan-y}",
+      ".gw-history output,.gw-history small{display:block;font-size:13px;line-height:1.6}",
+      ".gw-history small{opacity:.8;margin-top:6px}",
+      "@container(max-width:700px){.gw-history .gw-grid{grid-template-columns:minmax(0,1fr)}.gw-history .gw-bar strong{width:100%}}"
+    ].join("");
+    const bar=el(panel,"div","","gw-bar");
+    el(bar,"strong","지웰 1차 38평 · 매물과 실거래");
+    const grid=el(panel,"div","","gw-grid");
+    const foot=el(panel,"small");
+    const buttons=["최근 1년","올해","전체"].map((label,i)=>{
+      const b=el(bar,"button",label);
+      b.type="button";
+      b.onclick=()=>render(i);
+      return b;
+    });
+    function render(period) {
+      buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===period)));
+      grid.replaceChildren();
+      const series=gwellSeries(db,date,period);
+      series.forEach((points,i)=>{
+        const box=el(grid,"div","","gw-box");
+        const label=["매도 매물","최저 호가","실거래가"][i];
+        const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
+        el(box,"span",label);
+        if(!points.length){el(box,"small","해당 기간 기록 없음");return;}
+        el(box,"b",fmt(points.at(-1)[1]));
+        const note=el(box,"small",points[0][0]+" ~ "+points.at(-1)[0]+" · "+points.length+(i===2?"건":"일"));
+        if(i===2) note.append(" · 계약일 기준");
+        const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+        box.append(svg);
+        const output=el(box,"output");
+        const show=k=>{
+          const [d,v,f]=points[k];
+          output.textContent=d+"  ·  "+(f?f+"층  ·  ":"")+fmt(v);
+        };
+        show(points.length-1);
+        const draw=()=>{
+          const w=Math.max(210,Math.floor(box.clientWidth-24)), h=i===2?210:150;
+          svg.replaceChildren();
+          svg.setAttribute("viewBox","0 0 "+w+" "+h);
+          svg.setAttribute("role","img");
+          svg.setAttribute("aria-label",label+" "+note.textContent+" · 방향키로 이동");
+          svg.setAttribute("tabindex","0");
+          function shape(tag,attrs,txt=""){
+            const n=document.createElementNS(svg.namespaceURI,tag);
+            for(const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+            n.textContent=txt;
+            svg.append(n);
+            return n;
+          }
+          const color=["#139785","#4384d0","#9870cc"][i];
+          const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
+          const min=Math.min(...values), max=Math.max(...values);
+          const step=i===0 ? Math.max(1,Math.ceil((max-min)/4)) : Math.max(.05,Math.ceil((max-min)*5)/20);
+          const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
+          const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
+          const left=44,right=w-19,bottom=h-26;
+          const x=k=>times.at(-1)===times[0]?(left+right)/2:left+(right-left)*(times[k]-times[0])/(times.at(-1)-times[0]);
+          const y=v=>bottom-(bottom-14)*(v-lo)/(step*ticks);
+          const font={fill:"currentColor","font-size":11,opacity:.8};
+          for(let n=0;n<=ticks;n++){
+            const v=lo+n*step;
+            shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
+            shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},i?v.toFixed(2):String(v));
+          }
+          let last=-100;
+          points.forEach(([d,v],k)=>{
+            const px=x(k),py=y(v);
+            if(i!==2 && k && times[k]-times[k-1]===86400000)
+              shape("line",{x1:x(k-1),x2:px,y1:y(values[k-1]),y2:py,stroke:color,"stroke-width":2});
+            if(k===points.length-1 || (px-last>64 && right-px>62)){
+              shape("text",{...font,x:px,y:h-5,"text-anchor":"middle"},d.slice(5).replace("-","/"));
+              last=px;
+            }
+          });
+          const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:color,opacity:.9}));
+          let selected=points.length-1;
+          const ring=shape("circle",{r:6,stroke:color,fill:"none","stroke-width":2});
+          function pick(k){
+            selected=k;
+            ring.setAttribute("cx",x(k));
+            ring.setAttribute("cy",y(values[k]));
+            show(k);
+          }
+          pick(selected);
+          svg.onpointermove=svg.onpointerdown=e=>{
+            const rect=svg.getBoundingClientRect();
+            const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*h/rect.height;
+            let best=Infinity,idx=0;
+            dots.forEach((_,k)=>{
+              const dist=(px-x(k))**2+(py-y(values[k]))**2;
+              if(dist<best){best=dist;idx=k;}
+            });
+            pick(idx);
+          };
+          svg.onkeydown=e=>{
+            if(!["ArrowLeft","ArrowRight"].includes(e.key))return;
+            e.preventDefault();
+            pick(Math.max(0,Math.min(points.length-1,selected+(e.key==="ArrowLeft"?-1:1))));
+          };
+        };
+        draw();
+        box.redraw=draw;
+      });
+      foot.replaceChildren();
+      if(db.asOf<date) foot.append("기록 기준일 "+db.asOf+" · ");
+      foot.append("매물은 네이버 부동산 · 실거래는 국토교통부 신고 자료 ");
+      ["거래 내역","교차 확인"].forEach((label,i)=>{
+        const url=new URL(db.sources[i]);
+        if(url.protocol!=="https:")return;
+        if(i)foot.append(" · ");
+        Object.assign(el(foot,"a",label),{href:url.href,target:"_blank",rel:"noopener noreferrer"});
+      });
+    }
+    render(0);
+    if(typeof ResizeObserver==="function"){
+      let width;
+      const observer=new ResizeObserver(([entry])=>{
+        if(!panel.isConnected){observer.disconnect();return;}
+        if(width===entry.contentRect.width)return;
+        width=entry.contentRect.width;
+        for(const box of grid.children)box.redraw?.();
+      });
+      observer.observe(panel);
+    }
+  } catch {
+    status.textContent="그래프 데이터를 불러오지 못했습니다.";
+    panel.replaceChildren(status);
+  }
 }
