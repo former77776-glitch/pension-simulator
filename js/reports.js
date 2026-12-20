@@ -688,6 +688,7 @@ async function drawGwellHistory(zone, date) {
       series.forEach((points,i)=>{
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
+        let legend;
         if(i===2){
           const allSales=points;
           const controls=el(box,"div","","gw-bar gw-dongs");
@@ -706,7 +707,7 @@ async function drawGwellHistory(zone, date) {
               grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(selectedDong)]?.focus({preventScroll:true});
             };
           }
-          const legend=el(box,"small","로얄동 · 일반동 · 비선호동 · 동 미확인");
+          legend=el(box,"small","로얄동 · 일반동 · 비선호동 · 동 미확인");
           legend.replaceChildren();
           for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
             el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
@@ -714,6 +715,22 @@ async function drawGwellHistory(zone, date) {
           }
           if(selectedDong!==0)points=allSales.filter(p=>p[3]===selectedDong);
           el(box,"span",dongLabel(selectedDong)+" 최근 거래");
+        }
+        // Fit each sale by elapsed days, after applying both filters.
+        let trend=null;
+        if(i===2 && points.length>1 && points[0][0]!==points.at(-1)[0]){
+          const start=Date.parse(points[0][0]);
+          const days=points.map(([d])=>(Date.parse(d)-start)/86400000);
+          const meanDay=days.reduce((a,b)=>a+b,0)/points.length;
+          const meanPrice=points.reduce((sum,p)=>sum+p[1],0)/points.length;
+          let covariance=0,variance=0;
+          days.forEach((day,k)=>{
+            const delta=day-meanDay;
+            covariance+=delta*(points[k][1]-meanPrice);
+            variance+=delta*delta;
+          });
+          trend=[0,days.at(-1)].map(day=>meanPrice+(day-meanDay)*covariance/variance);
+          el(legend,"span","┄ 선형 추세선").setAttribute("style","color:#d97706");
         }
         const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
         el(box,"span",label);
@@ -726,8 +743,8 @@ async function drawGwellHistory(zone, date) {
         const output=el(box,"output");
         const details=k=>{
           const [,,floor,dong,dir]=points[k];
-          const facing=/^(동|서|남|북|남동|남서|북동|북서)향?$/.test(dir)?dir.replace(/향?$/,"향"):"향 미확인";
-          return [dongLabel(dong),floor+"층",facing].join(" · ");
+          const facing=/^(동|서|남|북|남동|남서|북동|북서)향?$/.test(dir)?dir.replace(/향?$/,"향"):"";
+          return [dongLabel(dong),floor+"층",facing].filter(Boolean).join(" · ");
         };
         const show=k=>{
           const [d,v,f,dong]=points[k];
@@ -750,7 +767,8 @@ async function drawGwellHistory(zone, date) {
           }
           const color=["#139785","#4384d0","#9870cc"][i];
           const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
-          const min=Math.min(...values), max=Math.max(...values);
+          const range=trend?values.concat(trend):values;
+          const min=Math.min(...range), max=Math.max(...range);
           const step=i===0 ? Math.max(1,Math.ceil((max-min)/4)) : Math.max(.05,Math.ceil((max-min)*5)/20);
           const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
           const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
@@ -763,6 +781,11 @@ async function drawGwellHistory(zone, date) {
             shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
             shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},i?v.toFixed(2):String(v));
           }
+          if(trend) shape("line",{
+            x1:left,x2:right,y1:y(trend[0]),y2:y(trend[1]),
+            stroke:"#d97706","stroke-width":2,"stroke-dasharray":"6 4",
+            "pointer-events":"none"
+          });
           let last=-100;
           points.forEach(([d,v],k)=>{
             const px=x(k),py=y(v);
