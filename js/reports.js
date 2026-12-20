@@ -360,5 +360,168 @@ function renderChatReport(content, report, lines) {
     parts.forEach(part=>add(ul,"li",part));
     notes.forEach(p=>p.remove());
   }
+  organizeGwell(article, report, add);
   content.replaceChildren(article);
+}
+
+function organizeGwell(article, report, add) {
+  const nodes = [...article.children].filter(el=>el.tagName !== "STYLE");
+  if (!nodes.some(el=>el.matches("h2") && /전체.*매물/.test(el.textContent))) return;
+  add(article,"style").textContent = `
+    .gwell-report .zone{margin:0 0 28px;border:1px solid #8296ab66;border-radius:16px;padding:clamp(12px,2cqw,24px);min-width:0}
+    .gwell-report .zone>h2{display:flex;gap:12px;align-items:center;background:#143452;color:white;border:0;border-radius:11px;font-size:1.18em;margin:0 0 18px;padding:12px 16px}
+    .gwell-report .zone>h2 span{color:#78e6d4;font-size:.83em;letter-spacing:.08em}
+    .gwell-report .flow{background:#11877714;border-left:4px solid #119989;padding:12px 16px;margin:14px 0}
+    .gwell-report .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}
+    .gwell-report .tools :is(select,button),.gwell-report .local{font:inherit;font-size:14px;background:transparent;color:inherit;border:1px solid #8296ab88;border-radius:8px;padding:7px;cursor:pointer;width:auto}
+    .gwell-report option{color:#132f46;background:white}
+    .gwell-report .tools output{margin-left:auto;font-weight:700}
+    .gwell-report .inventory{max-height:68vh;overflow:auto;border:1px solid #8296ab55;border-radius:10px}
+    .gwell-report .inventory th{position:sticky;top:0;background:#e7eff6!important;color:#163451!important;z-index:1}
+    .gwell-report .inventory td:last-child a{font-weight:600;text-decoration:underline}
+    .gwell-report .grade{font-weight:700;padding:2px 5px;border-radius:5px}
+    .gwell-report .royal{color:#006455;background:#daf6eb}
+    .gwell-report .normal{color:#234fa2;background:#e6efff}
+    .gwell-report .avoid{color:#a03827;background:#ffebe6}
+  `;
+  const titles = ["요약","오늘의 가성비 매물","전체 매물 가격 순위","그 외 분류 기준","지웰 2차 매물·실거래"];
+  const zones = titles.map((title,i)=>{
+    const zone = add(article,"section");
+    zone.className = "zone";
+    const heading = add(zone,"h2");
+    add(heading,"span","0"+(i+1));
+    heading.append(title);
+    return zone;
+  });
+  let index = 0, flow;
+  for (const el of nodes) {
+    if (el.matches(".report-notes")) {
+      for (const li of el.children) {
+        if (li.textContent.startsWith("동 링크는")) li.textContent = li.textContent.replace("동 링크는","상세보기 ↗ 링크는");
+      }
+    }
+    const title = el.textContent;
+    if (el.matches("h2,h3")) {
+      if (/2차/.test(title)) index = 4;
+      else if (/가성비|주목 매물/.test(title)) index = 1;
+      else if (/전체.*매물/.test(title)) index = 2;
+      else if (/평가 기준|분류 기준/.test(title)) index = 3;
+      else if (/오늘의 변화|실거래 흐름/.test(title) && index !== 4) {
+        index = 0;
+        add(zones[0],"h3",title);
+      } else { add(zones[index],"h3",title); }
+      el.remove();
+      continue;
+    }
+    if (index===0 && !flow && el.matches("p") && el.firstChild?.matches?.("strong")) {
+      flow = el;
+      flow.className = "flow";
+      flow.prepend("오늘의 흐름 · ");
+    }
+    if (index===2 && el.matches("p") && /위는|위까지/.test(title)) {
+      el.textContent = "호가·기준가는 억원, 차이는 만원 단위입니다. 차이가 양수이면 호가가 기준가보다 낮습니다.";
+    }
+    zones[index].append(el);
+  }
+  if (!flow) {
+    const line = add(zones[0],"p","오늘의 흐름 · "+report.summary);
+    line.className = "flow";
+    zones[0].firstChild.after(line);
+  }
+  for (const zone of zones) {
+    if (zone.childElementCount===1) add(zone,"p","이 날짜의 보고서에 해당 자료가 없습니다.");
+  }
+  const grades = {royal:"로얄동",normal:"일반동",avoid:"비선호동"};
+  for (const zone of zones.slice(1,3)) {
+    const legend = add(zone,"div");
+    legend.className = "tools";
+    zone.firstChild.after(legend);
+    for (const [key,name] of Object.entries(grades)) add(legend,"span",name).className = "grade "+key;
+    for (const table of zone.querySelectorAll("table")) {
+      const head = table.tHead?.rows[0];
+      if (!head || !head.cells[1]?.textContent.includes("동") || !head.cells[2]?.textContent.includes("호가")) continue;
+      const full = zone===zones[2];
+      head.cells[1].textContent = "동 / 층 / 향";
+      if (full) add(head,"th","매물 상세보기");
+      const rows = [...table.tBodies[0]?.rows || []];
+      for (const row of rows) {
+        const cell = row.cells[1];
+        if (!cell) continue;
+        const link = cell.querySelector("a");
+        const match = cell.textContent.match(/([★△]?)(1\d\d)동?[\s·/]+(저|중|고|\d+)층?(?:\s*\/\s*(\d+)층?)?[\s·/]+([동서남북]+)향?/);
+        if (match) {
+          const [,mark,dong,floor,total,dir] = match;
+          const grade = mark==="★" ? "royal" : mark==="△" ? "avoid" : "normal";
+          const level = total && /^\d+$/.test(floor) ? ["저","중","고"][Math.ceil(3*Number(floor)/Number(total))-1] || floor : floor;
+          Object.assign(row.dataset,{dong:dong+"동",grade:grades[grade],level:level+"층",dir:dir+"향"});
+          cell.replaceChildren();
+          const badge = add(cell,"span",dong+"동");
+          badge.className = "grade "+grade;
+          badge.title = grades[grade];
+          cell.append(" "+floor+"층 / "+dir+"향");
+          if (total) cell.title = "총 "+total+"층";
+        }
+        if (!full) continue;
+        const last = add(row,"td");
+        if (link) {
+          link.textContent = "상세보기 ↗";
+          last.append(link);
+        } else {
+          const details = add(last,"details");
+          add(details,"summary","상세보기").className = "local";
+          const info = add(details,"div","","white-space:normal;width:170px;padding:8px 0");
+          add(info,"strong",cell.textContent+" "+(cell.title || ""));
+          add(info,"div","호가 "+row.cells[2].textContent+"억");
+          add(info,"div","기준가와 차이 "+row.cells[4].textContent+"만원");
+          add(info,"div","개별 광고 링크 미확인");
+        }
+      }
+      if (full) enableGwellFilters(table,rows,add);
+    }
+  }
+}
+
+function enableGwellFilters(table,rows,add) {
+  const wrap = table.parentElement;
+  wrap.className = "inventory";
+  const tools = add(wrap.parentElement,"div");
+  tools.className = "tools";
+  wrap.before(tools);
+  function select(label, options) {
+    const input = add(tools,"select");
+    input.setAttribute("aria-label",label);
+    options.forEach(value=>add(input,"option",value));
+    input.onchange = refresh;
+    return input;
+  }
+  add(tools,"small","가격 범위는 최저 호가 기준");
+  const sort = select("정렬",["호가 오름차순","기준가 오름차순","차액 오름차순","호가 내림차순","기준가 내림차순","차액 내림차순"]);
+  const filters = Object.entries({grade:"동 분류",dong:"동",level:"층",dir:"향"}).map(([key,label])=>{
+    const values = [...new Set(rows.map(row=>row.dataset[key]).filter(Boolean))].sort();
+    return [key,select(label,["전체 "+label,...values])];
+  });
+  const reset = add(tools,"button","초기화");
+  reset.type = "button";
+  reset.onclick = ()=>{
+    tools.querySelectorAll("select").forEach(el=>el.selectedIndex=0);
+    refresh();
+  };
+  const count = add(tools,"output");
+  const body = table.tBodies[0] || table.createTBody();
+  function refresh() {
+    const column = 2+sort.selectedIndex%3;
+    const sign = sort.selectedIndex<3 ? 1 : -1;
+    const price = row=>parseFloat((row.cells[column]?.textContent || "").replace(/[,*\s]/g,"").replace(/−/g,"-"));
+    const visible = rows.filter(row=>filters.every(([key,input])=>!input.selectedIndex || row.dataset[key]===input.value));
+    visible.sort((a,b)=>{
+      const x=price(a), y=price(b);
+      return Number.isNaN(x)||Number.isNaN(y) ? Number(Number.isNaN(x))-Number(Number.isNaN(y)) : sign*(x-y);
+    });
+    visible.forEach((row,i)=>row.cells[0].textContent=i+1);
+    body.replaceChildren(...visible);
+    count.textContent = visible.length+" / "+rows.length+"개";
+    if (!visible.length) add(body.insertRow(),"td","조건에 맞는 매물이 없습니다.").colSpan=table.tHead.rows[0].cells.length;
+    wrap.scrollTop = 0;
+  }
+  refresh();
 }
