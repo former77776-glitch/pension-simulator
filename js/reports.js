@@ -363,7 +363,7 @@ function renderChatReport(content, report, lines) {
   organizeGwell(article, report, add);
   content.replaceChildren(article);
   const summaryZone = article.querySelector(".zone");
-  if (summaryZone) drawGwellHistory(summaryZone,report.date,report.listings);
+  if (summaryZone) drawGwellHistory(summaryZone,report.date);
 }
 
 function organizeGwell(article, report, add) {
@@ -706,7 +706,7 @@ function gwellAptginCounts(){
   });
 }
 
-async function drawGwellHistory(zone, date, listingRows=[]) {
+async function drawGwellHistory(zone, date) {
   const el = (parent,tag,text="",cls="")=>{
     const n=document.createElement(tag);
     n.className=cls;
@@ -733,9 +733,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       ".gw-history .gw-bar button{font-size:13px;min-height:32px;padding:4px 10px;background:#8398af1c;color:inherit;border-radius:8px}",
       ".gw-history button[aria-pressed=true]{background:#09685e;color:white}",
       ".gw-history .gw-dongs{margin:8px 0}.gw-history .gw-dongs button{width:auto;min-width:0;white-space:nowrap;padding:3px 7px}",
-      ".gw-history .gw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}",
       ".gw-history .gw-box{border:1px solid #8296ab55;border-radius:12px;padding:12px;min-width:0}",
-      ".gw-history .gw-box:last-child{grid-column:1/-1}",
       ".gw-history .gw-box b{font-size:18px;margin-left:8px}",
       ".gw-history svg{display:block;width:100%;overflow:visible;touch-action:pan-y}",
       ".gw-history output,.gw-history small{display:block;font-size:13px;line-height:1.6}",
@@ -745,7 +743,6 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
     const bar=el(panel,"div","","gw-bar");
     el(bar,"strong","지웰 1차 38평 · 매물과 실거래");
     const grid=el(panel,"div","","gw-grid");
-    const foot=el(panel,"small");
     const buttons=["최근 1년","올해","전체","최근 2년"].map((label,i)=>{
       const b=el(bar,"button",label);
       b.type="button";
@@ -753,7 +750,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       return b;
     });
     const selectedDongs=new Set();
-    let zoom=null, combined=true;
+    let zoom=null;
     const aptgin=gwellAptginCounts();
     const history=gwellSeries(db,date,2)[2];
     const curves=new Map();
@@ -765,17 +762,6 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       }
       return curves.get(key);
     }
-    // Older reports may store only count and minimum.
-    const today=db.listings[date];
-    if(today && !today[2] && today[0]){
-      const prices=listingRows.filter(r=>r.startsWith("매물|")).map(r=>{
-        const price=r.split("|")[2]?.trim();
-        return /^\d+(\.\d+)?억$/.test(price)?Math.round(parseFloat(price)*10000):NaN;
-      }).sort((a,b)=>a-b);
-      const n=prices.length;
-      if(n===today[0] && prices.every(Number.isFinite) && prices[0]===today[1])
-        today[2]=(prices[Math.floor((n-1)/2)]+prices[Math.floor(n/2)])/2;
-    }
     const dayMs=86400000;
     const iso=t=>new Date(t).toISOString().slice(0,10);
     const dongLabel=d=>d===0?"전체":d?d+"동":"동 미확인";
@@ -784,348 +770,263 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===period)));
       grid.replaceChildren();
       const series=gwellSeries(db,date,period);
-      series.forEach((points,i)=>{
-        const box=el(grid,"div","","gw-box");
-        const label=["매도 매물","최저 호가","실거래가"][i];
-        const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
-        let legend,domain,allSales=[],trend=[],market=[],past=[];
-        let inView=()=>true;
-        if(i===2){
-          const end=Date.parse(date);
-          const start=new Date(end);
-          start.setUTCFullYear(start.getUTCFullYear()-(period===3?2:1));
-          const from=period===1?Date.parse(date.slice(0,4)+"-01-01"):
-            period===2?Math.min(aptgin[0][0],Date.parse(points[0]?.[0]||date),Date.parse(series[0][0]?.[0]||date)):+start+dayMs;
-          domain=zoom || [Math.min(from,end-dayMs),end];
-          points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
-        }
-        if(i===2){
-          allSales=points;
-          inView=t=>t>=domain[0]&&t<=domain[1];
-          if(combined)past=aptgin.filter(([t])=>inView(t)&&t<=Date.parse(date));
-          if(combined)market=series[0].filter(([d])=>inView(Date.parse(d))).map(([d,count])=>{
-            const [,low,median]=db.listings[d];
-            return [Date.parse(d),count,low>0?low/10000:null,median>0?median/10000:null];
-          });
-          const controls=el(box,"div","","gw-bar gw-dongs");
-          controls.setAttribute("aria-label","실거래 동 선택 (복수 선택 가능)");
-          controls.setAttribute("role","group");
-          const choices=[0,101,102,103,104,105,106,107,108,109,null];
-          for(const dong of choices){
-            const n=dong===0?allSales.length:allSales.filter(p=>p[3]===dong).length;
-            const button=el(controls,"button",dongLabel(dong)+" "+n);
-            button.type="button";
-            button.setAttribute("aria-pressed",String(dong===0 ? !selectedDongs.size : selectedDongs.has(dong)));
-            if(dong)button.setAttribute("style","border-bottom:3px solid "+dongColor(dong));
-            button.onclick=()=>{
-              if(dong===0)selectedDongs.clear();
-              else if(selectedDongs.has(dong))selectedDongs.delete(dong);
-              else selectedDongs.add(dong);
-              render(period);
-              grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(dong)]?.focus({preventScroll:true});
-            };
-          }
-          const clear=el(controls,"button","동 선택 초기화");
-          clear.type="button";
-          clear.disabled=!selectedDongs.size;
-          clear.style.marginLeft="auto";
-          clear.onclick=()=>{
-            selectedDongs.clear();
-            render(period);
-            grid.querySelector(".gw-dongs button")?.focus({preventScroll:true});
-          };
-          legend=el(box,"small","로얄동 · 일반동 · 비선호동 · 동 미확인");
-          legend.replaceChildren();
-          for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
-            el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
-            legend.append(name+"　");
-          }
-          if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
-          trend=curveFor(selectedDongs).filter(([t])=>inView(t));
-          if(trend.length)el(legend,"span","━ 가중 이동평균 · 60일 초과 공백은 점선").style.color="#d97706";
-          const options=el(box,"div","","gw-bar");
-          const overlay=el(options,"button","단지 전체 호가·매물 수");
-          overlay.type="button";
-          overlay.setAttribute("aria-pressed",String(combined));
-          overlay.onclick=()=>{combined=!combined;render(period);};
-          if(market.length){
-            const key=el(box,"small");
-            el(key,"span","━ 최저 호가　").style.color="#287bd9";
-            el(key,"span","┄ 호가 중앙값　").style.color="#287bd9";
-            el(key,"span","▥ 네이버 매물 수").style.color="#139785";
-            const [t,n,low,med]=market.at(-1);
-            const price=v=>v==null?"미집계":v.toFixed(2)+"억";
-            el(box,"small",iso(t)+" 단지 전체 · 최저 "+price(low)+" · 중앙값 "+price(med)+" · "+n+"개");
-          }else if(combined)el(box,"small","이 구간에 네이버 매물 기록 없음");
-          if(past.length){
-            const desc=el(box,"small");
-            el(desc,"span","▥ 부동산지인 매매 매물건수 · 10일간").style.color="#8870d2";
-            desc.append("　월별 상·중·하순 순서로 배치 · 네이버 당일 매물 수와 집계 기준이 다름");
-          }
-          const selection=choices.filter(d=>selectedDongs.has(d)).map(dongLabel).join(" · ");
-          el(box,"span",(selection||"전체")+" 최근 거래");
-        }
-        if(i===2){
-          const tools=el(box,"div","","gw-bar");
-          el(tools,"small",iso(domain[0])+" ~ "+iso(domain[1])+" · 좌우 드래그로 확대"+(zoom?" · 우클릭으로 초기화":""));
-          if(zoom){
-            const reset=el(tools,"button","확대 초기화");
-            reset.type="button";
-            reset.onclick=resetZoom;
-            box.oncontextmenu=e=>{
-              if(points.length && !e.target.closest("svg"))return;
-              e.preventDefault();
-              resetZoom();
-            };
-          }
-        }
-        const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
-        el(box,"span",label);
-        if(!points.length){el(box,"small","해당 기간 기록 없음");if(!market.length&&!trend.length&&!past.length)return;}
-        if(points.length)el(box,"b",fmt(points.at(-1)[1]));
-        const note=el(box,"small",points.length?points[0][0]+" ~ "+points.at(-1)[0]+" · "+points.length+(i===2?"건":"일"):"실거래 0건");
-        if(i===2) note.append(" · 계약일 기준");
-        const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-        box.append(svg);
-        const output=el(box,"output");
-        const details=k=>{
-          const [,,floor,dong,dir]=points[k];
-          const facing=/^(동|서|남|북|남동|남서|북동|북서)향?$/.test(dir)?dir.replace(/향?$/,"향"):"";
-          return [dongLabel(dong),floor+"층",facing].filter(Boolean).join(" · ");
+      let points=series[2];
+      const box=el(grid,"div","","gw-box");
+      const label="실거래가";
+      const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
+      
+      const end=Date.parse(date);
+      const start=new Date(end);
+      start.setUTCFullYear(start.getUTCFullYear()-(period===3?2:1));
+      const from=period===1?Date.parse(date.slice(0,4)+"-01-01"):
+        period===2?Math.min(aptgin[0][0],Date.parse(points[0]?.[0]||date),Date.parse(series[0][0]?.[0]||date)):+start+dayMs;
+      const domain=zoom || [Math.min(from,end-dayMs),end];
+      points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
+      const allSales=points;
+      const inView=t=>t>=domain[0]&&t<=domain[1];
+      // Fixed local archive before the first Naver snapshot. Never fill missing days.
+      const cutoff=Date.parse("2026-12-19");
+      const bars=aptgin.filter(([t])=>t<cutoff && inView(t)).map(([t,n,month,part])=>
+        [t,n,month+" "+part+" · 부동산지인",10]).concat(
+          series[0].filter(([d])=>Date.parse(d)>=cutoff && inView(Date.parse(d)))
+            .map(([d,n])=>[Date.parse(d),n,d+" · 네이버",1]));
+      const barColor="#5889bd";
+      const controls=el(box,"div","","gw-bar gw-dongs");
+      controls.setAttribute("aria-label","실거래 동 선택 (복수 선택 가능)");
+      controls.setAttribute("role","group");
+      const choices=[0,101,102,103,104,105,106,107,108,109,null];
+      for(const dong of choices){
+        const n=dong===0?allSales.length:allSales.filter(p=>p[3]===dong).length;
+        const button=el(controls,"button",dongLabel(dong)+" "+n);
+        button.type="button";
+        button.setAttribute("aria-pressed",String(dong===0 ? !selectedDongs.size : selectedDongs.has(dong)));
+        if(dong)button.setAttribute("style","border-bottom:3px solid "+dongColor(dong));
+        button.onclick=()=>{
+          if(dong===0)selectedDongs.clear();
+          else if(selectedDongs.has(dong))selectedDongs.delete(dong);
+          else selectedDongs.add(dong);
+          render(period);
+          grid.querySelectorAll?.(".gw-dongs button")[choices.indexOf(dong)]?.focus({preventScroll:true});
         };
-        const show=k=>{
-          const [d,v,f,dong]=points[k];
-          output.textContent=d+"  ·  "+(i===2?details(k)+"  ·  ":"")+fmt(v);
+      }
+      const clear=el(controls,"button","동 선택 초기화");
+      clear.type="button";
+      clear.disabled=!selectedDongs.size;
+      clear.style.marginLeft="auto";
+      clear.onclick=()=>{
+        selectedDongs.clear();
+        render(period);
+        grid.querySelector(".gw-dongs button")?.focus({preventScroll:true});
+      };
+      const legend=el(box,"small");
+      for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
+        el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
+        legend.append(name+"　");
+      }
+      if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
+      const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
+      if(trend.length)el(legend,"span","━ 추세　").style.color="#d97706";
+      if(bars.length)el(legend,"span","▥ 매물 수").style.color=barColor;
+      if(zoom){
+        const reset=el(controls,"button","확대 초기화");
+        reset.type="button";
+        reset.onclick=resetZoom;
+        box.oncontextmenu=e=>{
+          if(points.length && !e.target.closest("svg"))return;
+          e.preventDefault();
+          resetZoom();
         };
-        if(points.length)show(points.length-1);
-        const draw=()=>{
-          const w=Math.max(210,Math.floor(box.clientWidth-24)), h=i===2?(market.length?304:240):150;
-          const fullH=h+(past.length?92:0);
-          svg.replaceChildren();
-          svg.setAttribute("viewBox","0 0 "+w+" "+fullH);
-          svg.setAttribute("role","img");
-          svg.setAttribute("aria-label",label+" "+note.textContent+" · 방향키로 이동");
-          svg.setAttribute("tabindex","0");
-          function shape(tag,attrs,txt=""){
-            const n=document.createElementNS(svg.namespaceURI,tag);
-            for(const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
-            n.textContent=txt;
-            svg.append(n);
-            return n;
+      }
+      const fmt=v=>v.toFixed(2)+"억";
+      if(!points.length&&!bars.length&&!trend.length){el(box,"small","기록 없음");return;}
+      const note=iso(domain[0])+" ~ "+iso(domain[1])+" · 실거래 "+points.length+"건";
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      box.append(svg);
+      const output=el(box,"output");
+      const details=k=>{
+        const [,,floor,dong,dir]=points[k];
+        const facing=/^(동|서|남|북|남동|남서|북동|북서)향?$/.test(dir)?dir.replace(/향?$/,"향"):"";
+        return [dongLabel(dong),floor+"층",facing].filter(Boolean).join(" · ");
+      };
+      const show=k=>{
+        const [d,v,f,dong]=points[k];
+        output.textContent=d+"  ·  "+details(k)+"  ·  "+fmt(v);
+      };
+      if(points.length)show(points.length-1);else output.textContent="실거래 0건";
+      const draw=()=>{
+        const w=Math.max(210,Math.floor(box.clientWidth-24)), h=292;
+        svg.replaceChildren();
+        svg.setAttribute("viewBox","0 0 "+w+" "+h);
+        svg.setAttribute("role","img");
+        svg.setAttribute("aria-label",label+" "+note+" · 방향키로 이동");
+        svg.setAttribute("tabindex","0");
+        function shape(tag,attrs,txt=""){
+          const n=document.createElementNS(svg.namespaceURI,tag);
+          for(const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+          n.textContent=txt;
+          svg.append(n);
+          return n;
+        }
+        const color="#9870cc";
+        const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
+        const range=[...values,...trend.map(p=>p[1])];
+        if(!range.length)range.push(0);
+        const min=Math.min(...range), max=Math.max(...range);
+        const step=Math.max(.05,Math.ceil((max-min)*5)/20);
+        const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
+        const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
+        const left=44,right=w-38,bottom=h-26;
+        const [begin,end]=domain||[times[0],times.at(-1)];
+        const at=t=>begin===end?(left+right)/2:left+(right-left)*(t-begin)/(end-begin);
+        const x=k=>at(times[k]);
+        const y=v=>bottom-(bottom-14)*(v-lo)/(step*ticks);
+        const font={fill:"currentColor","font-size":11,opacity:.8};
+        for(let n=0;n<=ticks;n++){
+          const v=lo+n*step;
+          shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
+          if(values.length||trend.length)shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},v.toFixed(2));
+        }
+        {
+          const count=Math.max(1,Math.min(Math.floor((right-left-48)/72),Math.round((end-begin)/dayMs)));
+          for(let j=0;j<=count;j++){
+            const t=begin+Math.round((end-begin)/dayMs*j/count)*dayMs;
+            shape("text",{...font,x:Math.min(w-28,at(t)),y:h-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
           }
-          const color=["#139785","#4384d0","#9870cc"][i];
-          const values=points.map(p=>p[1]), times=points.map(p=>Date.parse(p[0]));
-          const range=i===2?[
-            ...values,
-            ...trend.map(p=>p[1]),...market.flatMap(p=>p.slice(2).filter(Number.isFinite))
-          ]:values;
-          if(!range.length)range.push(0);
-          const min=Math.min(...range), max=Math.max(...range);
-          const step=i===0 ? Math.max(1,Math.ceil((max-min)/4)) : Math.max(.05,Math.ceil((max-min)*5)/20);
-          const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
-          const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
-          const left=44,right=w-19,bottom=h-26-(market.length?64:0);
-          const [begin,end]=domain||[times[0],times.at(-1)];
-          const at=t=>begin===end?(left+right)/2:left+(right-left)*(t-begin)/(end-begin);
-          const x=k=>at(times[k]);
-          const y=v=>bottom-(bottom-14)*(v-lo)/(step*ticks);
-          const font={fill:"currentColor","font-size":11,opacity:.8};
-          for(let n=0;n<=ticks;n++){
-            const v=lo+n*step;
-            shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
-            shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},i?v.toFixed(2):String(v));
+        }
+        const drawn=[];
+        if(bars.length){
+          const peak=Math.max(10,Math.ceil(Math.max(...bars.map(p=>p[1]))/10)*10);
+          const height=bottom-14;
+          for(const ratio of [0,.5,1]){
+            shape("text",{...font,x:right+6,y:bottom-height*ratio+4,fill:barColor},peak*ratio+"개");
           }
-          if(i===2){
-            const count=Math.max(1,Math.min(Math.floor((right-left-48)/72),Math.round((end-begin)/dayMs)));
-            for(let j=0;j<=count;j++){
-              const t=begin+Math.round((end-begin)/dayMs*j/count)*dayMs;
-              shape("text",{...font,x:Math.min(w-28,at(t)),y:fullH-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
-            }
+          for(const [t,n,caption,days] of bars){
+            const width=Math.max(1.3,Math.min(20,.72*days*dayMs*(right-left)/(end-begin)));
+            const top=bottom-height*n/peak,px=at(t);
+            const value="매물 "+n+(days===1?"개":"건");
+            shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
+              fill:barColor,opacity:.21,"aria-label":caption+" "+value});
+            drawn.push({px,top,width,caption,value});
           }
-          if(market.length){
-            const maxCount=Math.max(1,...market.map(p=>p[1]));
-            const base=bottom+59;
-            const barWidth=Math.max(2,Math.min(14,(right-left)*dayMs/(end-begin)*.72));
-            shape("text",{...font,x:left-7,y:base-34,"text-anchor":"end"},maxCount+"개");
-            shape("line",{x1:left,x2:right,y1:base,y2:base,stroke:"currentColor",opacity:.2});
-            market.forEach(([t,n],j)=>{
-              const height=42*n/maxCount;
-              shape("rect",{x:at(t)-barWidth/2,y:base-height,width:barWidth,height,fill:"#139785",opacity:.73});
-              for(const idx of [2,3]){
-                const v=market[j][idx],prev=market[j-1];
-                if(v==null)continue;
-                if(prev && prev[idx]!=null && t-prev[0]===dayMs)
-                  shape("line",{x1:at(prev[0]),x2:at(t),y1:y(prev[idx]),y2:y(v),stroke:"#287bd9","stroke-width":2,"stroke-dasharray":idx===3?"5 4":"none"});
-                shape("circle",{cx:at(t),cy:y(v),r:3,stroke:"#287bd9","stroke-width":1.6,fill:idx===3?"white":"#287bd9"});
-              }
-            });
-          }
-          if(past.length){
-            const base=fullH-26, peak=Math.ceil(Math.max(...past.map(p=>p[1]))/10)*10;
-            const barW=Math.max(1,Math.min(22,(right-left)*dayMs*8/(end-begin)));
-            shape("text",{...font,x:left,y:base-66,fill:"#8870d2"},"부동산지인 · 매매 매물건수 (10일간)");
-            shape("text",{...font,x:left-7,y:base-48,"text-anchor":"end"},peak+"건");
-            shape("line",{x1:left,x2:right,y1:base,y2:base,stroke:"currentColor",opacity:.25});
-            for(const [t,n,month,part] of past){
-              const height=n/peak*52;
-              shape("rect",{x:at(t)-barW/2,y:base-height,width:barW,height,fill:"#8870d2",
-                "aria-label":month+" "+part+" "+n+"건"});
-            }
-          }
-          const paths=["",""];
-          for(let j=1;j<trend.length;j++){
-            const [t,v,gap]=trend[j],prev=trend[j-1];
-            const idx=Number(gap);
-            if(j===1||prev[2]!==gap)paths[idx]+="M"+at(prev[0])+","+y(prev[1]);
-            paths[idx]+="L"+at(t)+","+y(v);
-          }
-          paths.forEach((d,j)=>{
-            if(!d)return;
-            const line=shape("path",{
-              d,"stroke-dasharray":j?"4 5":"none",
-              stroke:"#d97706","stroke-width":2.5,fill:"none","stroke-linejoin":"round",
-              "pointer-events":"none"
-            });
-            line.style.clipPath="inset(12px 0 "+(fullH-bottom-2)+"px 0) view-box";
+        }
+        const paths=["",""];
+        for(let j=1;j<trend.length;j++){
+          const [t,v,gap]=trend[j],prev=trend[j-1];
+          const idx=Number(gap);
+          if(j===1||prev[2]!==gap)paths[idx]+="M"+at(prev[0])+","+y(prev[1]);
+          paths[idx]+="L"+at(t)+","+y(v);
+        }
+        paths.forEach((d,j)=>{
+          if(!d)return;
+          const line=shape("path",{
+            d,"stroke-dasharray":j?"4 5":"none",
+            stroke:"#d97706","stroke-width":2.5,fill:"none","stroke-linejoin":"round",
+            "pointer-events":"none"
           });
-          let last=-100;
-          points.forEach(([d,v],k)=>{
-            const px=x(k),py=y(v);
-            if(i!==2 && k && times[k]-times[k-1]===86400000)
-              shape("line",{x1:x(k-1),x2:px,y1:y(values[k-1]),y2:py,stroke:color,"stroke-width":2});
-            if(i!==2 && (k===points.length-1 || (px-last>64 && right-px>62))){
-              shape("text",{...font,x:px,y:h-5,"text-anchor":"middle"},d.slice(5).replace("-","/"));
-              last=px;
-            }
+          line.style.clipPath="inset(12px 0 "+(h-bottom-2)+"px 0) view-box";
+        });
+        const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:dongColor(points[k][3]),opacity:.9}));
+        let selected=points.length-1;
+        const ring=shape("circle",{visibility:points.length?"visible":"hidden",r:6,stroke:color,fill:"none","stroke-width":2});
+        let bubble,caption,info;
+        {
+          bubble=shape("g",{visibility:"hidden","pointer-events":"none","aria-hidden":"true"});
+          const width=Math.min(186,w-4);
+          caption=shape("text",{x:width/2,y:17,"text-anchor":"middle",fill:"#cedeee","font-size":11});
+          info=shape("text",{x:width/2,y:37,"text-anchor":"middle",fill:"white","font-size":12,"font-weight":700});
+          bubble.append(shape("rect",{width,height:48,rx:9,fill:"#172c43",opacity:.96}),caption,info);
+          const hide=()=>bubble.setAttribute("visibility","hidden");
+          svg.onpointerleave=e=>{if(e.pointerType==="mouse")hide();};
+          svg.onblur=svg.onpointercancel=hide;
+          svg.onkeyup=e=>{if(e.key==="Escape")hide();};
+        }
+        function pick(k,reveal=true){
+          selected=k;
+          ring.setAttribute("stroke",dongColor(points[k][3]));
+          ring.setAttribute("cx",x(k));
+          ring.setAttribute("cy",y(values[k]));
+          show(k);
+          if(bubble && reveal){
+            const px=x(k),py=y(values[k]);
+            const left=Math.max(2,Math.min(w-188,px-93));
+            const top=py>=62?py-60:py+12;
+            caption.textContent=points[k][0]+"  ·  "+fmt(values[k]);
+            info.textContent=details(k);
+            bubble.setAttribute("transform","translate("+left+" "+top+")");
+            bubble.setAttribute("visibility","visible");
+          }
+        }
+        if(points.length)pick(selected,false);
+        svg.onpointermove=svg.onpointerdown=e=>{
+          const rect=svg.getBoundingClientRect();
+          const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*h/rect.height;
+          let best=Infinity,idx=0;
+          dots.forEach((_,k)=>{
+            const dist=(px-x(k))**2+(py-y(values[k]))**2;
+            if(dist<best){best=dist;idx=k;}
           });
-          const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:i===2?dongColor(points[k][3]):color,opacity:.9}));
-          let selected=points.length-1;
-          const ring=shape("circle",{visibility:points.length?"visible":"hidden",r:6,stroke:color,fill:"none","stroke-width":2});
-          let bubble,caption,info;
-          if(i===2){
-            bubble=shape("g",{visibility:"hidden","pointer-events":"none","aria-hidden":"true"});
-            const width=Math.min(186,w-4);
-            caption=shape("text",{x:width/2,y:17,"text-anchor":"middle",fill:"#cedeee","font-size":11});
-            info=shape("text",{x:width/2,y:37,"text-anchor":"middle",fill:"white","font-size":12,"font-weight":700});
-            bubble.append(shape("rect",{width,height:48,rx:9,fill:"#172c43",opacity:.96}),caption,info);
-            const hide=()=>bubble.setAttribute("visibility","hidden");
-            svg.onpointerleave=e=>{if(e.pointerType==="mouse")hide();};
-            svg.onblur=svg.onpointercancel=hide;
-            svg.onkeyup=e=>{if(e.key==="Escape")hide();};
-          }
-          function pick(k,reveal=true){
-            selected=k;
-            if(i===2)ring.setAttribute("stroke",dongColor(points[k][3]));
-            ring.setAttribute("cx",x(k));
-            ring.setAttribute("cy",y(values[k]));
-            show(k);
-            if(bubble && reveal){
-              const px=x(k),py=y(values[k]);
-              const left=Math.max(2,Math.min(w-188,px-93));
-              const top=py>=62?py-60:py+12;
-              caption.textContent=points[k][0]+"  ·  "+fmt(values[k]);
-              info.textContent=details(k);
-              bubble.setAttribute("transform","translate("+left+" "+top+")");
-              bubble.setAttribute("visibility","visible");
-            }
-          }
-          if(points.length)pick(selected,false);
-          svg.onpointermove=svg.onpointerdown=e=>{
-            const rect=svg.getBoundingClientRect();
-            const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*fullH/rect.height;
-            if(past.length && py>=h-26){
-              const [t,n,month,part]=past.reduce((a,b)=>Math.abs(at(a[0])-px)<=Math.abs(at(b[0])-px)?a:b);
-              if(Math.abs(at(t)-px)>12){bubble.setAttribute("visibility","hidden");return;}
-              caption.textContent=month+" "+part+" · 부동산지인";
-              info.textContent="매매 매물 "+n+"건 (10일간)";
-              bubble.setAttribute("transform","translate("+Math.max(2,Math.min(w-188,at(t)-93))+" "+(h-60)+")");
+          if(best>81 && drawn.length && py<=bottom+3){
+            const bar=drawn.reduce((a,b)=>Math.abs(a.px-px)<Math.abs(b.px-px)?a:b);
+            if(py>=bar.top-3 && Math.abs(bar.px-px)<=Math.max(bar.width/2,4)){
+              caption.textContent=bar.caption;
+              info.textContent=bar.value;
+              bubble.setAttribute("transform","translate("+Math.max(2,Math.min(w-188,bar.px-93))+" "+(py>64?py-60:py+10)+")");
               bubble.setAttribute("visibility","visible");
               return;
             }
-            let best=Infinity,idx=0;
-            dots.forEach((_,k)=>{
-              const dist=(px-x(k))**2+(py-y(values[k]))**2;
-              if(dist<best){best=dist;idx=k;}
-            });
-            if(market.length){
-              const nearest=market.reduce((a,b)=>Math.abs(at(a[0])-px)<=Math.abs(at(b[0])-px)?a:b);
-              const [t,n,low,med]=nearest;
-              const nearPrice=[low,med].some(v=>v!=null&&Math.abs(y(v)-py)<10);
-              if(Math.abs(at(t)-px)<10 && (py>bottom||(nearPrice&&best>25)||!points.length)){
-                const price=v=>v==null?"—":v.toFixed(2)+"억";
-                caption.textContent=iso(t)+" · 전체 "+n+"개";
-                info.textContent="최저 "+price(low)+" · 중앙 "+price(med);
-                bubble.setAttribute("transform","translate("+Math.max(2,Math.min(w-188,at(t)-93))+" "+Math.max(2,py-61)+")");
-                bubble.setAttribute("visibility","visible");
-                return;
-              }
-              if(py>bottom||!points.length){bubble.setAttribute("visibility","hidden");return;}
-            }
-            if(points.length)pick(idx);
-          };
-          if(i===2){
-            svg.style.userSelect="none";
-            svg.style.cursor="crosshair";
-            const band=shape("rect",{y:14,height:fullH-40,width:0,fill:"#4384d0",opacity:.22,"pointer-events":"none"});
-            const hover=svg.onpointermove, cancel=svg.onpointercancel;
-            let drag=null;
-            const position=e=>{
-              const rect=svg.getBoundingClientRect();
-              return Math.max(left,Math.min(right,(e.clientX-rect.left)*w/rect.width));
-            };
-            svg.onpointerdown=e=>{
-              if(e.button!==0 || e.isPrimary===false)return;
-              hover(e);
-              if(e.pointerType!=="mouse")return;
-              svg.setPointerCapture(e.pointerId);
-              drag={id:e.pointerId,x:position(e)};
-            };
-            svg.onpointermove=e=>{
-              if(!drag)return hover(e);
-              if(e.pointerId!==drag.id)return;
-              const px=position(e);
-              band.setAttribute("x",Math.min(drag.x,px));
-              band.setAttribute("width",Math.abs(px-drag.x));
-              if(Math.abs(px-drag.x)>5)cancel();
-            };
-            svg.onlostpointercapture=svg.onpointercancel=()=>{
-              if(drag){drag=null;band.setAttribute("width",0);cancel();}
-            };
-            svg.onpointerup=e=>{
-              if(!drag||drag.id!==e.pointerId)return;
-              const a=drag.x,b=position(e);
-              drag=null;
-              band.setAttribute("width",0);
-              if(Math.abs(a-b)<8)return;
-              const offset=x=>(x-left)/(right-left)*((end-begin)/dayMs);
-              zoom=[begin+Math.floor(offset(Math.min(a,b)))*dayMs,
-                    begin+Math.ceil(offset(Math.max(a,b)))*dayMs];
-              render(period);
-            };
-            svg.ondblclick=resetZoom;
           }
-          svg.onkeydown=e=>{
-            if(!points.length||!["ArrowLeft","ArrowRight"].includes(e.key))return;
-            e.preventDefault();
-            pick(Math.max(0,Math.min(points.length-1,selected+(e.key==="ArrowLeft"?-1:1))));
-          };
+          if(!points.length)bubble.setAttribute("visibility","hidden");
+          if(points.length)pick(idx);
         };
-        draw();
-        box.redraw=draw;
-      });
-      foot.replaceChildren();
-      if(db.asOf<date) foot.append("기록 기준일 "+db.asOf+" · ");
-      Object.assign(el(foot,"a","부동산지인 10일간 매물건수 (2023.12~2026.12)"),{
-        href:"https://aptgin.com/home/popup/pp_danji/apt/am64960em0",target:"_blank",rel:"noopener noreferrer"
-      });
-      foot.append(" · 일별 매물은 네이버 부동산 · 실거래는 국토교통부 신고 자료 ");
-      ["거래 내역","교차 확인",null,"동별 등기"].forEach((label,i)=>{
-        if(!label||!db.sources[i])return;
-        const url=new URL(db.sources[i]);
-        if(url.protocol!=="https:")return;
-        if(i)foot.append(" · ");
-        Object.assign(el(foot,"a",label),{href:url.href,target:"_blank",rel:"noopener noreferrer"});
-      });
+        {
+          svg.style.userSelect="none";
+          svg.style.cursor="crosshair";
+          const band=shape("rect",{y:14,height:h-40,width:0,fill:"#4384d0",opacity:.22,"pointer-events":"none"});
+          const hover=svg.onpointermove, cancel=svg.onpointercancel;
+          let drag=null;
+          const position=e=>{
+            const rect=svg.getBoundingClientRect();
+            return Math.max(left,Math.min(right,(e.clientX-rect.left)*w/rect.width));
+          };
+          svg.onpointerdown=e=>{
+            if(e.button!==0 || e.isPrimary===false)return;
+            hover(e);
+            if(e.pointerType!=="mouse")return;
+            svg.setPointerCapture(e.pointerId);
+            drag={id:e.pointerId,x:position(e)};
+          };
+          svg.onpointermove=e=>{
+            if(!drag)return hover(e);
+            if(e.pointerId!==drag.id)return;
+            const px=position(e);
+            band.setAttribute("x",Math.min(drag.x,px));
+            band.setAttribute("width",Math.abs(px-drag.x));
+            if(Math.abs(px-drag.x)>5)cancel();
+          };
+          svg.onlostpointercapture=svg.onpointercancel=()=>{
+            if(drag){drag=null;band.setAttribute("width",0);cancel();}
+          };
+          svg.onpointerup=e=>{
+            if(!drag||drag.id!==e.pointerId)return;
+            const a=drag.x,b=position(e);
+            drag=null;
+            band.setAttribute("width",0);
+            if(Math.abs(a-b)<8)return;
+            const offset=x=>(x-left)/(right-left)*((end-begin)/dayMs);
+            zoom=[begin+Math.floor(offset(Math.min(a,b)))*dayMs,
+                  begin+Math.ceil(offset(Math.max(a,b)))*dayMs];
+            render(period);
+          };
+          svg.ondblclick=resetZoom;
+        }
+        svg.onkeydown=e=>{
+          if(!points.length||!["ArrowLeft","ArrowRight"].includes(e.key))return;
+          e.preventDefault();
+          pick(Math.max(0,Math.min(points.length-1,selected+(e.key==="ArrowLeft"?-1:1))));
+        };
+      };
+      draw();
+      box.redraw=draw;
     }
     render(3);
     if(typeof ResizeObserver==="function"){
