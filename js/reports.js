@@ -905,7 +905,7 @@ async function drawGwellHistory(zone, date) {
         const drawn=[];
         if(bars.length){
           const peak=Math.max(10,Math.ceil(Math.max(...bars.map(p=>p[1]))/10)*10);
-          const height=bottom-(highlight?36:14);
+          const height=bottom-14;
           for(const ratio of [0,.5,1]){
             shape("text",{...font,x:right+(highlight?20:10),y:bottom-height*ratio+4,fill:barColor},peak*ratio+"개");
           }
@@ -919,11 +919,6 @@ async function drawGwellHistory(zone, date) {
             const value="매물 "+n+(days===1?"개":"건");
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
               fill:current?accent:barColor,opacity:current ? .84 : .21,"aria-label":caption+" "+value});
-            if(current){
-              const cx=Math.min(right-10,Math.max(34,px));
-              shape("rect",{x:cx-25,y:top-29,width:50,height:24,rx:6,fill:accent});
-              shape("text",{x:cx,y:top-12,"text-anchor":"middle","font-size":14,"font-weight":700,fill:"white"},n+"개");
-            }
             drawn.push({px,top,width,caption,value});
           }
         }
@@ -943,9 +938,9 @@ async function drawGwellHistory(zone, date) {
           });
           line.style.clipPath="inset(12px 0 "+(h-bottom-2)+"px 0) view-box";
         });
-        const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:dongColor(points[k][3]),opacity:.9}));
+        const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?4:5,stroke:"rgba(255,255,255,.8)","stroke-width":.8,fill:dongColor(points[k][3]),opacity:.9}));
         let selected=points.length-1;
-        const ring=shape("circle",{visibility:points.length?"visible":"hidden",r:6,stroke:color,fill:"none","stroke-width":2});
+        const ring=shape("circle",{visibility:points.length?"visible":"hidden",r:7.5,stroke:color,fill:"none","stroke-width":2});
         let bubble,caption,info;
         {
           bubble=shape("g",{visibility:"hidden","pointer-events":"none","aria-hidden":"true"});
