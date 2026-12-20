@@ -655,6 +655,57 @@ function gwellCurve(rows){
   return curve;
 }
 
+// Aptgin 128.722 / 99.126 m², 688 homes. Captured 2026-12-20.
+// Tooltip gives month + three ordered 10-day counts, not daily inventory.
+// Use the midpoint of each third for positioning only. Null = outside coverage.
+function gwellAptginCounts(){
+  const months=[
+    ["2023-12",null,null,14],
+    ["2024-01",46,26,17],
+    ["2024-02",37,21,15],
+    ["2024-03",38,21,26],
+    ["2024-04",51,19,16],
+    ["2024-05",57,20,19],
+    ["2024-06",46,26,12],
+    ["2024-07",51,19,14],
+    ["2024-08",39,19,14],
+    ["2024-09",42,22,10],
+    ["2024-10",34,18,20],
+    ["2024-11",43,17,15],
+    ["2024-12",45,19,11],
+    ["2025-01",31,20,8],
+    ["2025-02",44,19,16],
+    ["2025-03",45,18,20],
+    ["2025-04",42,19,22],
+    ["2025-05",39,20,18],
+    ["2025-06",30,14,7],
+    ["2025-07",29,14,13],
+    ["2025-08",32,18,7],
+    ["2025-09",35,9,6],
+    ["2025-10",26,13,8],
+    ["2025-11",30,10,4],
+    ["2025-12",23,17,3],
+    ["2026-01",20,20,15],
+    ["2026-02",17,11,7],
+    ["2026-03",18,5,6],
+    ["2026-04",25,6,12],
+    ["2026-05",13,8,12],
+    ["2026-06",5,2,4],
+    ["2026-07",7,3,9],
+    ["2026-08",15,8,9],
+    ["2026-09",18,10,7],
+    ["2026-10",29,9,9],
+    ["2026-11",26,19,8],
+    ["2026-12",39,16,null]
+  ];
+  return months.flatMap(([month,...counts])=>{
+    const start=Date.parse(month+"-01T00:00:00Z");
+    const next=new Date(start);
+    next.setUTCMonth(next.getUTCMonth()+1);
+    return counts.flatMap((n,j)=>n==null?[]:[[start+(next-start)*(j+.5)/3,n,month,["상순","중순","하순"][j]]]);
+  });
+}
+
 async function drawGwellHistory(zone, date, listingRows=[]) {
   const el = (parent,tag,text="",cls="")=>{
     const n=document.createElement(tag);
@@ -703,6 +754,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
     });
     const selectedDongs=new Set();
     let zoom=null, combined=true;
+    const aptgin=gwellAptginCounts();
     const history=gwellSeries(db,date,2)[2];
     const curves=new Map();
     function curveFor(selection){
@@ -736,20 +788,21 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
         const box=el(grid,"div","","gw-box");
         const label=["매도 매물","최저 호가","실거래가"][i];
         const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
-        let legend,domain,allSales=[],trend=[],market=[];
+        let legend,domain,allSales=[],trend=[],market=[],past=[];
         let inView=()=>true;
         if(i===2){
           const end=Date.parse(date);
           const start=new Date(end);
           start.setUTCFullYear(start.getUTCFullYear()-(period===3?2:1));
           const from=period===1?Date.parse(date.slice(0,4)+"-01-01"):
-            period===2?Math.min(Date.parse(points[0]?.[0]||date),Date.parse(series[0][0]?.[0]||date)):+start+dayMs;
+            period===2?Math.min(aptgin[0][0],Date.parse(points[0]?.[0]||date),Date.parse(series[0][0]?.[0]||date)):+start+dayMs;
           domain=zoom || [Math.min(from,end-dayMs),end];
           points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
         }
         if(i===2){
           allSales=points;
           inView=t=>t>=domain[0]&&t<=domain[1];
+          if(combined)past=aptgin.filter(([t])=>inView(t)&&t<=Date.parse(date));
           if(combined)market=series[0].filter(([d])=>inView(Date.parse(d))).map(([d,count])=>{
             const [,low,median]=db.listings[d];
             return [Date.parse(d),count,low>0?low/10000:null,median>0?median/10000:null];
@@ -799,11 +852,16 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
             const key=el(box,"small");
             el(key,"span","━ 최저 호가　").style.color="#287bd9";
             el(key,"span","┄ 호가 중앙값　").style.color="#287bd9";
-            el(key,"span","▥ 매물 수").style.color="#139785";
+            el(key,"span","▥ 네이버 매물 수").style.color="#139785";
             const [t,n,low,med]=market.at(-1);
             const price=v=>v==null?"미집계":v.toFixed(2)+"억";
             el(box,"small",iso(t)+" 단지 전체 · 최저 "+price(low)+" · 중앙값 "+price(med)+" · "+n+"개");
-          }else if(combined)el(box,"small","이 구간에 매물 기록 없음");
+          }else if(combined)el(box,"small","이 구간에 네이버 매물 기록 없음");
+          if(past.length){
+            const desc=el(box,"small");
+            el(desc,"span","▥ 부동산지인 매매 매물건수 · 10일간").style.color="#8870d2";
+            desc.append("　월별 상·중·하순 순서로 배치 · 네이버 당일 매물 수와 집계 기준이 다름");
+          }
           const selection=choices.filter(d=>selectedDongs.has(d)).map(dongLabel).join(" · ");
           el(box,"span",(selection||"전체")+" 최근 거래");
         }
@@ -823,7 +881,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
         }
         const fmt=v=>i===0?v+"개":v.toFixed(2)+"억";
         el(box,"span",label);
-        if(!points.length){el(box,"small","해당 기간 기록 없음");if(!market.length&&!trend.length)return;}
+        if(!points.length){el(box,"small","해당 기간 기록 없음");if(!market.length&&!trend.length&&!past.length)return;}
         if(points.length)el(box,"b",fmt(points.at(-1)[1]));
         const note=el(box,"small",points.length?points[0][0]+" ~ "+points.at(-1)[0]+" · "+points.length+(i===2?"건":"일"):"실거래 0건");
         if(i===2) note.append(" · 계약일 기준");
@@ -842,8 +900,9 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
         if(points.length)show(points.length-1);
         const draw=()=>{
           const w=Math.max(210,Math.floor(box.clientWidth-24)), h=i===2?(market.length?304:240):150;
+          const fullH=h+(past.length?92:0);
           svg.replaceChildren();
-          svg.setAttribute("viewBox","0 0 "+w+" "+h);
+          svg.setAttribute("viewBox","0 0 "+w+" "+fullH);
           svg.setAttribute("role","img");
           svg.setAttribute("aria-label",label+" "+note.textContent+" · 방향키로 이동");
           svg.setAttribute("tabindex","0");
@@ -880,7 +939,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
             const count=Math.max(1,Math.min(Math.floor((right-left-48)/72),Math.round((end-begin)/dayMs)));
             for(let j=0;j<=count;j++){
               const t=begin+Math.round((end-begin)/dayMs*j/count)*dayMs;
-              shape("text",{...font,x:Math.min(w-28,at(t)),y:h-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
+              shape("text",{...font,x:Math.min(w-28,at(t)),y:fullH-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
             }
           }
           if(market.length){
@@ -901,6 +960,18 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
               }
             });
           }
+          if(past.length){
+            const base=fullH-26, peak=Math.ceil(Math.max(...past.map(p=>p[1]))/10)*10;
+            const barW=Math.max(1,Math.min(22,(right-left)*dayMs*8/(end-begin)));
+            shape("text",{...font,x:left,y:base-66,fill:"#8870d2"},"부동산지인 · 매매 매물건수 (10일간)");
+            shape("text",{...font,x:left-7,y:base-48,"text-anchor":"end"},peak+"건");
+            shape("line",{x1:left,x2:right,y1:base,y2:base,stroke:"currentColor",opacity:.25});
+            for(const [t,n,month,part] of past){
+              const height=n/peak*52;
+              shape("rect",{x:at(t)-barW/2,y:base-height,width:barW,height,fill:"#8870d2",
+                "aria-label":month+" "+part+" "+n+"건"});
+            }
+          }
           const paths=["",""];
           for(let j=1;j<trend.length;j++){
             const [t,v,gap]=trend[j],prev=trend[j-1];
@@ -915,7 +986,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
               stroke:"#d97706","stroke-width":2.5,fill:"none","stroke-linejoin":"round",
               "pointer-events":"none"
             });
-            line.style.clipPath="inset(12px 0 "+(h-bottom-2)+"px 0) view-box";
+            line.style.clipPath="inset(12px 0 "+(fullH-bottom-2)+"px 0) view-box";
           });
           let last=-100;
           points.forEach(([d,v],k)=>{
@@ -961,7 +1032,16 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
           if(points.length)pick(selected,false);
           svg.onpointermove=svg.onpointerdown=e=>{
             const rect=svg.getBoundingClientRect();
-            const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*h/rect.height;
+            const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*fullH/rect.height;
+            if(past.length && py>=h-26){
+              const [t,n,month,part]=past.reduce((a,b)=>Math.abs(at(a[0])-px)<=Math.abs(at(b[0])-px)?a:b);
+              if(Math.abs(at(t)-px)>12){bubble.setAttribute("visibility","hidden");return;}
+              caption.textContent=month+" "+part+" · 부동산지인";
+              info.textContent="매매 매물 "+n+"건 (10일간)";
+              bubble.setAttribute("transform","translate("+Math.max(2,Math.min(w-188,at(t)-93))+" "+(h-60)+")");
+              bubble.setAttribute("visibility","visible");
+              return;
+            }
             let best=Infinity,idx=0;
             dots.forEach((_,k)=>{
               const dist=(px-x(k))**2+(py-y(values[k]))**2;
@@ -986,7 +1066,7 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
           if(i===2){
             svg.style.userSelect="none";
             svg.style.cursor="crosshair";
-            const band=shape("rect",{y:14,height:h-40,width:0,fill:"#4384d0",opacity:.22,"pointer-events":"none"});
+            const band=shape("rect",{y:14,height:fullH-40,width:0,fill:"#4384d0",opacity:.22,"pointer-events":"none"});
             const hover=svg.onpointermove, cancel=svg.onpointercancel;
             let drag=null;
             const position=e=>{
@@ -1035,7 +1115,10 @@ async function drawGwellHistory(zone, date, listingRows=[]) {
       });
       foot.replaceChildren();
       if(db.asOf<date) foot.append("기록 기준일 "+db.asOf+" · ");
-      foot.append("매물은 네이버 부동산 · 실거래는 국토교통부 신고 자료 ");
+      Object.assign(el(foot,"a","부동산지인 10일간 매물건수 (2023.12~2026.12)"),{
+        href:"https://aptgin.com/home/popup/pp_danji/apt/am64960em0",target:"_blank",rel:"noopener noreferrer"
+      });
+      foot.append(" · 일별 매물은 네이버 부동산 · 실거래는 국토교통부 신고 자료 ");
       ["거래 내역","교차 확인",null,"동별 등기"].forEach((label,i)=>{
         if(!label||!db.sources[i])return;
         const url=new URL(db.sources[i]);
