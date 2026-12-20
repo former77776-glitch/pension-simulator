@@ -628,7 +628,7 @@ function gwellSeries(db, end, period) {
   return [
     asks.filter(([,v])=>Number.isInteger(v[0])&&v[0]>=0).map(([d,v])=>[d,v[0]]),
     asks.filter(([,v])=>Number.isFinite(v[1])&&v[1]>0).map(([d,v])=>[d,v[1]/10000]),
-    sales.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,f,p,dong])=>[d,p/10000,f,dong??null])
+    sales.sort((a,b)=>a[0].localeCompare(b[0])).map(([d,f,p,dong,dir])=>[d,p/10000,f,dong??null,dir])
   ];
 }
 
@@ -724,9 +724,14 @@ async function drawGwellHistory(zone, date) {
         const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
         box.append(svg);
         const output=el(box,"output");
+        const details=k=>{
+          const [,,floor,dong,dir]=points[k];
+          const facing=/^(동|서|남|북|남동|남서|북동|북서)향?$/.test(dir)?dir.replace(/향?$/,"향"):"향 미확인";
+          return [dongLabel(dong),floor+"층",facing].join(" · ");
+        };
         const show=k=>{
           const [d,v,f,dong]=points[k];
-          output.textContent=d+"  ·  "+(f?dongLabel(dong)+"  ·  "+f+"층  ·  ":"")+fmt(v);
+          output.textContent=d+"  ·  "+(i===2?details(k)+"  ·  ":"")+fmt(v);
         };
         show(points.length-1);
         const draw=()=>{
@@ -771,14 +776,35 @@ async function drawGwellHistory(zone, date) {
           const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?2:3.6,fill:i===2?dongColor(points[k][3]):color,opacity:.9}));
           let selected=points.length-1;
           const ring=shape("circle",{r:6,stroke:color,fill:"none","stroke-width":2});
-          function pick(k){
+          let bubble,caption,info;
+          if(i===2){
+            bubble=shape("g",{visibility:"hidden","pointer-events":"none","aria-hidden":"true"});
+            const width=Math.min(186,w-4);
+            caption=shape("text",{x:width/2,y:17,"text-anchor":"middle",fill:"#cedeee","font-size":11});
+            info=shape("text",{x:width/2,y:37,"text-anchor":"middle",fill:"white","font-size":12,"font-weight":700});
+            bubble.append(shape("rect",{width,height:48,rx:9,fill:"#172c43",opacity:.96}),caption,info);
+            const hide=()=>bubble.setAttribute("visibility","hidden");
+            svg.onpointerleave=e=>{if(e.pointerType==="mouse")hide();};
+            svg.onblur=svg.onpointercancel=hide;
+            svg.onkeyup=e=>{if(e.key==="Escape")hide();};
+          }
+          function pick(k,reveal=true){
             selected=k;
             if(i===2)ring.setAttribute("stroke",dongColor(points[k][3]));
             ring.setAttribute("cx",x(k));
             ring.setAttribute("cy",y(values[k]));
             show(k);
+            if(bubble && reveal){
+              const px=x(k),py=y(values[k]);
+              const left=Math.max(2,Math.min(w-188,px-93));
+              const top=py>=62?py-60:py+12;
+              caption.textContent=points[k][0]+"  ·  "+fmt(values[k]);
+              info.textContent=details(k);
+              bubble.setAttribute("transform","translate("+left+" "+top+")");
+              bubble.setAttribute("visibility","visible");
+            }
           }
-          pick(selected);
+          pick(selected,false);
           svg.onpointermove=svg.onpointerdown=e=>{
             const rect=svg.getBoundingClientRect();
             const px=(e.clientX-rect.left)*w/rect.width,py=(e.clientY-rect.top)*h/rect.height;
