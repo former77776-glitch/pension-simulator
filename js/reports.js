@@ -306,7 +306,10 @@ function renderChatReport(content, report, lines) {
 
         continue;
       }
-      if (pick && s.startsWith("- ")) continue;
+      if (pick && s.startsWith("- ")) {
+        if (s.includes("[매물 상세보기]")) add(pick,"span",s.slice(2));
+        continue;
+      }
       if (pick && s.startsWith("[매물 상세보기]")) { add(pick,"span",s).replaceWith(...pick.lastChild.childNodes); continue; }
       picks = pick = null;
       if (h) add(article,"h"+h[1].length,h[2],"margin:1em 0 .4em;font-size:"+[0,1.55,1.3,1.12][h[1].length]+"em;line-height:1.4");
