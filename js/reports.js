@@ -429,7 +429,8 @@ function organizeGwell(article, report, add) {
       #reportContent .inventory tbody td[data-field]:before{content:attr(data-field) " ";opacity:.8}
       #reportContent .inventory tbody td[colspan],#reportContent .inventory td:has(details[open]){flex-basis:100%}
       #reportContent .inventory details>div{margin:auto}
-      #reportContent .inventory table tr th[aria-sort]{position:static}
+      #reportContent .inventory table tr th[aria-sort]{position:static;width:100%;height:auto;align-self:stretch}
+      #reportContent .inventory table th[aria-sort] .price-sort{width:100%;height:auto;min-height:44px;white-space:nowrap;font-size:clamp(12px,3.6cqw,14px);line-height:1.4}
     }
     @container (max-width:600px){
       #reportContent .gwell-report .zone{padding:8px}
