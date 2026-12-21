@@ -289,6 +289,7 @@ function renderChatReport(content, report, lines) {
     if (s.startsWith("|") && s.endsWith("|")) {
       const cells = s.slice(1,-1).split("|").map(x=>x.trim());
       if (cells.every(x=>/^:?-+:?$/.test(x))) continue;
+      if (table && cells[0] === "계약일") table = null;
       const header = !table;
       if (header) table = add(add(article,"div","","overflow-x:auto;margin:12px 0"),"table","","width:100%;border-collapse:collapse;font:inherit;color:inherit");
       const row = (header ? table.createTHead() : table.tBodies[0] || table.createTBody()).insertRow();
@@ -361,6 +362,13 @@ function renderChatReport(content, report, lines) {
     notes.forEach(p=>p.remove());
   }
   organizeGwell(article, report, add);
+  for (const table of article.querySelectorAll("table")) {
+    if (table.closest(".inventory") || table.matches(".value-table")) continue;
+    table.classList.add("compact");
+    for (const row of table.tBodies[0]?.rows || []) {
+      [...row.cells].forEach((cell,j)=>cell.dataset.field=table.tHead?.rows[0]?.cells[j]?.textContent || "");
+    }
+  }
   content.replaceChildren(article);
   const summaryZone = article.querySelector(".zone");
   if (summaryZone) drawGwellHistory(summaryZone,report.date);
@@ -413,20 +421,37 @@ function organizeGwell(article, report, add) {
       #reportContent .inventory table tr :is(td,th){width:auto;border:0;padding:5px 3px!important;text-align:center!important}
       #reportContent .inventory table tr th[aria-sort]{padding:0!important}
       #reportContent .inventory th:not([aria-sort]){display:none}
-      #reportContent .inventory tbody td:first-child{grid-area:1/1/2/2;justify-self:start;font-weight:700}
-      #reportContent .inventory tbody td:nth-child(2){grid-area:1/1/2/4;justify-self:start;margin-left:2.3em;font-weight:600}
-      #reportContent .inventory tbody td:nth-child(-n+5):nth-child(n+3){grid-row:2}
-      #reportContent .inventory tbody td:nth-child(n+6):nth-child(-n+8){grid-row:3;font-size:12px}
-      #reportContent .inventory tbody td:nth-child(7)::before{content:"중개사 "}
-      #reportContent .inventory tbody td:nth-child(8)::before{content:"확인 "}
-      #reportContent .inventory tbody td:nth-child(9){grid-area:1/3/2/4;justify-self:end;font-size:12px}
-      #reportContent .inventory tbody td[colspan]{grid-column:1/-1;justify-self:center}
-      #reportContent .inventory tbody td:nth-child(9):has(details[open]){grid-area:4/1/5/4;justify-self:stretch}
+      #reportContent .inventory tbody tr{display:flex;flex-wrap:wrap;padding:7px 0;align-items:center}
+      #reportContent .inventory tbody td:first-child{flex:0 0 2.2em;font-weight:700;color:#119989}
+      #reportContent .inventory tbody td:nth-child(2){flex:1 0 65%;text-align:left!important;font-weight:600}
+      #reportContent .inventory tbody td:nth-child(n+3):nth-child(-n+5){flex:0 0 33.333%;font-size:14px;text-align:center!important;background:#8296ab10}
+      #reportContent .inventory tbody td:nth-child(n+6){flex:1 1 auto;font-size:12px}
+      #reportContent .inventory tbody td[data-field]:before{content:attr(data-field) " ";opacity:.8}
+      #reportContent .inventory tbody td[colspan],#reportContent .inventory td:has(details[open]){flex-basis:100%}
       #reportContent .inventory details>div{margin:auto}
+      #reportContent .inventory table tr th[aria-sort]{position:static}
     }
-    @container (max-width:365px){
-      #reportContent .inventory tbody td:nth-child(9){grid-area:4/1/5/4;justify-self:stretch}
+    @container (max-width:600px){
+      #reportContent .gwell-report .zone{padding:8px}
+      #reportContent .gwell-report table{min-width:0}
+      #reportContent .gwell-report .compact,#reportContent .compact tbody{display:block}
+      #reportContent .compact thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+      #reportContent .compact tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid #8296ab55;padding:6px 0}
+      #reportContent .compact tr td{min-width:0;white-space:normal!important;word-break:keep-all;text-align:left!important;border:none!important;padding:5px!important;font-size:14px}
+      #reportContent .compact td:before{display:block;content:attr(data-field);font-size:12px;opacity:.8}
+      #reportContent .compact tr td:last-child:nth-child(odd){grid-column:1/-1}
+      #reportContent .gwell-report .value-table tbody tr{padding:8px 0}
+      #reportContent .gwell-report .value-table tbody tr td{padding:5px 2px!important;white-space:normal!important;text-align:left!important}
+      #reportContent .gwell-report .value-table tbody td:first-child{grid-column:1;justify-self:start}
+      #reportContent .gwell-report .gw-box{padding:6px;border:0}
+      #reportContent .gw-history .gw-bar button{width:auto;min-width:0;min-height:38px;padding:4px}
+      #reportContent .gw-history .gw-dongs{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:4px}
+      #reportContent .gw-history .gw-dongs button{margin:0!important;white-space:normal;word-break:keep-all}
     }
+    .gw-history .gw-key{display:flex;flex-wrap:wrap;gap:4px 12px}
+    .gw-history .gw-key span{white-space:nowrap}
+    .gw-history .gw-axis{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-top:12px}
+    .gw-history .gw-box output{background:#8296ab16;padding:8px;border-radius:8px;text-align:center;word-break:keep-all;font-weight:600}
     .gwell-report .inventory td:last-child a{font-weight:600;text-decoration:underline}
     .gwell-report .grade{font-weight:700;padding:2px 5px;border-radius:5px}
     #reportContent .gwell-report .tools button.grade{cursor:pointer;font-size:14px;border:2px solid transparent;padding:6px 12px;width:auto}
@@ -503,7 +528,7 @@ function organizeGwell(article, report, add) {
         const cell = row.cells[1];
         if (!cell) continue;
         const link = cell.querySelector("a");
-        const match = cell.textContent.match(/([★△]?)(1\d\d)동?[\s·/]+(저|중|고|\d+)층?(?:\s*\/\s*(\d+)층?)?[\s·/]+([동서남북]+)향?/);
+        const match = cell.textContent.replace(/(1\d\d동)([★△])/, "$2$1").match(/([★△]?)(1\d\d)동?[\s·/]+(저|중|고|\d+)층?(?:\s*\/\s*(\d+)층?)?[\s·/]+([동서남북]+)향?/);
         if (match) {
           const [,mark,dong,floor,total,dir] = match;
           const grade = mark==="★" ? "royal" : mark==="△" ? "avoid" : "normal";
@@ -519,6 +544,8 @@ function organizeGwell(article, report, add) {
         if (!full) continue;
         const last = add(row,"td");
         if (link) {
+
+          if (!match) link.before(link.textContent);
           link.textContent = "상세보기 ↗";
           last.append(link);
         } else {
@@ -551,6 +578,9 @@ function enableGwellFilters(table,rows,add,legend) {
   }
   let column = 2, sign = 1;
   const headers = table.tHead.rows[0].cells;
+  for(const row of rows){
+    for(let j=5;j<row.cells.length-1;j++) row.cells[j].dataset.field=headers[j]?.textContent || "";
+  }
   headers[1].textContent = "동 / 층 / 향";
   const buttons = ["호가(억)", "기준가(억)", "차액(만)"].map((label,i)=>{
     const key = i+2;
@@ -782,7 +812,7 @@ async function drawGwellHistory(zone, date) {
       const box=el(grid,"div","","gw-box");
       const label="실거래가";
       const resetZoom=()=>{if(zoom){zoom=null;render(period);}};
-      
+
       const end=Date.parse(date);
       const start=new Date(end);
       start.setUTCFullYear(start.getUTCFullYear()-(period===3?2:1));
@@ -826,10 +856,10 @@ async function drawGwellHistory(zone, date) {
         render(period);
         grid.querySelector(".gw-dongs button")?.focus({preventScroll:true});
       };
-      const legend=el(box,"small");
+      const legend=el(box,"div","","gw-key");
       for(const [key,name] of [[101,"로얄동"],[103,"일반동"],[105,"비선호동"],[null,"동 미확인"]]){
-        el(legend,"span","● ").setAttribute("style","color:"+dongColor(key));
-        legend.append(name+"　");
+        el(legend,"span","● "+name).setAttribute("style","color:"+dongColor(key));
+
       }
       if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
       const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
@@ -848,6 +878,9 @@ async function drawGwellHistory(zone, date) {
       const fmt=v=>v.toFixed(2)+"억";
       if(!points.length&&!bars.length&&!trend.length){el(box,"small","기록 없음");return;}
       const note=iso(domain[0])+" ~ "+iso(domain[1])+" · 실거래 "+points.length+"건";
+      const axis=el(box,"div","","gw-axis");
+      el(axis,"span","실거래가 (억 원)");
+      if(bars.length)el(axis,"span","매물 수 (개)").style.color=barColor;
       const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
       box.append(svg);
       const output=el(box,"output");
@@ -862,7 +895,7 @@ async function drawGwellHistory(zone, date) {
       };
       if(points.length)show(points.length-1);else output.textContent="실거래 0건";
       const draw=()=>{
-        const w=Math.max(210,Math.floor(box.clientWidth-24)), h=292;
+        const w=Math.max(180,Math.floor(svg.getBoundingClientRect().width)), h=w<480?330:310;
         svg.replaceChildren();
         svg.setAttribute("viewBox","0 0 "+w+" "+h);
         svg.setAttribute("role","img");
@@ -883,23 +916,23 @@ async function drawGwellHistory(zone, date) {
         const step=Math.max(.05,Math.ceil((max-min)*5)/20);
         const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
         const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
-        const highlight=bars.some(([t])=>t===latestTime);
-        const left=44,right=w-(highlight?58:42),bottom=h-26;
+
+        const left=46,right=w-(bars.length?38:12),bottom=h-30;
         const [begin,end]=domain||[times[0],times.at(-1)];
         const at=t=>begin===end?(left+right)/2:left+(right-left)*(t-begin)/(end-begin);
         const x=k=>at(times[k]);
         const y=v=>bottom-(bottom-14)*(v-lo)/(step*ticks);
-        const font={fill:"currentColor","font-size":11,opacity:.8};
+        const font={fill:"currentColor","font-size":13,opacity:.95};
         for(let n=0;n<=ticks;n++){
           const v=lo+n*step;
           shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
           if(values.length||trend.length)shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},v.toFixed(2));
         }
         {
-          const count=Math.max(1,Math.min(Math.floor((right-left-48)/72),Math.round((end-begin)/dayMs)));
+          const count=Math.max(1,Math.min(Math.floor((right-left)/84),Math.round((end-begin)/dayMs)));
           for(let j=0;j<=count;j++){
             const t=begin+Math.round((end-begin)/dayMs*j/count)*dayMs;
-            shape("text",{...font,x:Math.min(w-28,at(t)),y:h-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
+            shape("text",{...font,x:Math.min(w-33,at(t)),y:h-5,"text-anchor":"middle"},iso(t).slice(2).replaceAll("-","."));
           }
         }
         const drawn=[];
@@ -907,7 +940,7 @@ async function drawGwellHistory(zone, date) {
           const peak=Math.max(10,Math.ceil(Math.max(...bars.map(p=>p[1]))/10)*10);
           const height=bottom-14;
           for(const ratio of [0,.5,1]){
-            shape("text",{...font,x:right+(highlight?20:10),y:bottom-height*ratio+4,fill:barColor},peak*ratio+"개");
+            shape("text",{...font,x:w-1,"text-anchor":"end",y:bottom-height*ratio+4,fill:barColor},String(peak*ratio));
           }
           for(const [t,n,caption,days] of bars){
             const current=t===latestTime;
@@ -938,14 +971,14 @@ async function drawGwellHistory(zone, date) {
           });
           line.style.clipPath="inset(12px 0 "+(h-bottom-2)+"px 0) view-box";
         });
-        const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:points.length>120?4:5,stroke:"rgba(255,255,255,.8)","stroke-width":.8,fill:dongColor(points[k][3]),opacity:.9}));
+        const dots=points.map(([,v],k)=>shape("circle",{cx:x(k),cy:y(v),r:w<480?(points.length>120?2.7:3.8):points.length>120?4:5,stroke:"rgba(255,255,255,.8)","stroke-width":.8,fill:dongColor(points[k][3]),opacity:.9}));
         let selected=points.length-1;
         const ring=shape("circle",{visibility:points.length?"visible":"hidden",r:7.5,stroke:color,fill:"none","stroke-width":2});
         let bubble,caption,info;
         {
           bubble=shape("g",{visibility:"hidden","pointer-events":"none","aria-hidden":"true"});
           const width=Math.min(186,w-4);
-          caption=shape("text",{x:width/2,y:17,"text-anchor":"middle",fill:"#cedeee","font-size":11});
+          caption=shape("text",{x:width/2,y:17,"text-anchor":"middle",fill:"#cedeee","font-size":13});
           info=shape("text",{x:width/2,y:37,"text-anchor":"middle",fill:"white","font-size":12,"font-weight":700});
           bubble.append(shape("rect",{width,height:48,rx:9,fill:"#172c43",opacity:.96}),caption,info);
           const hide=()=>bubble.setAttribute("visibility","hidden");
@@ -1048,7 +1081,7 @@ async function drawGwellHistory(zone, date) {
         if(!panel.isConnected){observer.disconnect();return;}
         if(width===entry.contentRect.width)return;
         width=entry.contentRect.width;
-        for(const box of grid.children)box.redraw?.();
+        requestAnimationFrame(()=>{for(const box of grid.children)box.redraw?.();});
       });
       observer.observe(panel);
     }
@@ -1057,3 +1090,4 @@ async function drawGwellHistory(zone, date) {
     panel.replaceChildren(status);
   }
 }
+
