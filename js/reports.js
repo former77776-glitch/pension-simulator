@@ -260,14 +260,13 @@ function renderChatReport(content, report, lines) {
     #reportContent .gwell-report :is(th,td){text-align:left!important}
     .gwell-report .ranked tr>:first-child{width:1%;white-space:nowrap}
     .gwell-report .value-table tr>:last-child{width:48%;white-space:normal}
-    .gwell-report .value-table .pick{background:none;border:none;padding:0;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;min-width:330px}
+
     .gwell-report .pick ul,.gwell-report .report-notes{list-style:disc;padding-left:1.35em;margin:0;font-size:.94em;line-height:1.6}
     .gwell-report .report-notes{margin:12px 0 22px}
     .gwell-report li+li{margin-top:.55em}
     .gwell-report li::marker{color:#119989}
-    .gwell-report .value-table .pick>a{grid-column:2;grid-row:1/3;align-self:center;white-space:nowrap;text-decoration:none!important}
+
     .gwell-report .pick>a:hover{background:#075149}
-    @container (max-width:950px){
       .gwell-report .value-table,.gwell-report .value-table tbody{display:block}
       .gwell-report .value-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
       .gwell-report .value-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:10px;border-bottom:1px solid #8996a646}
@@ -277,12 +276,13 @@ function renderChatReport(content, report, lines) {
       .gwell-report .value-table td:nth-child(2){grid-column:1/-1;grid-row:1;margin-left:3em;font-weight:700}
       .gwell-report .value-table td:nth-child(n+3):not(:last-child):before{content:attr(data-label);display:block;font-size:12px;opacity:.75}
       .gwell-report .value-table td:last-child{grid-column:1/-1}
-      .gwell-report .value-table .pick{display:flex;min-width:0;align-items:stretch;gap:10px}
-      .gwell-report .value-table .pick>a{align-self:flex-end;padding:10px 14px}
-    }
+      .gwell-report .value-table td:last-child:empty{display:none}
+      .gwell-report .value-table td:last-child a{float:right;color:#119989;font-weight:600}
+
+
     @media(max-width:600px){.gwell-report{font-size:14px}.gwell-report :is(td,th){padding:9px 6px!important;font-size:13px}}
   `;
-  let table, picks, pick, list;
+  let table, picks, pick;
   for (const raw of lines) {
     const s = raw.trim().replace("오늘의 주목 매물","오늘의 가성비 매물");
     if (!s) continue;
@@ -303,10 +303,10 @@ function renderChatReport(content, report, lines) {
         pick = add(picks,"section");
         pick.className = "pick";
         add(pick,"div",s);
-        list = add(pick,"ul");
+
         continue;
       }
-      if (pick && s.startsWith("- ")) { add(list,"li",s.slice(2)); continue; }
+      if (pick && s.startsWith("- ")) continue;
       if (pick && s.startsWith("[매물 상세보기]")) { add(pick,"span",s).replaceWith(...pick.lastChild.childNodes); continue; }
       picks = pick = null;
       if (h) add(article,"h"+h[1].length,h[2],"margin:1em 0 .4em;font-size:"+[0,1.55,1.3,1.12][h[1].length]+"em;line-height:1.4");
@@ -333,17 +333,24 @@ function renderChatReport(content, report, lines) {
     });
     if (pairs.includes(null) || new Set(pairs).size !== rows.length) continue;
     top.className = "value-table";
-    add(top.tHead.rows[0],"th","추천 이유 · 확인사항");
+    add(top.tHead.rows[0],"th","상세보기");
     rows.forEach((row,i) => {
       [...row.cells].forEach((cell,j) => cell.dataset.label = headers[j].textContent);
       const card = pairs[i];
       const link = card.querySelector("a");
       if (link) link.setAttribute("aria-label",row.cells[1].textContent+" 매물 상세보기");
-      add(row,"td").append(card);
+      const detail = add(row,"td");
+      if (link) detail.append(link);
     });
     group.remove();
   }
 
+  for (const card of article.querySelectorAll(".picks .pick")) {
+    const link = card.querySelector("a");
+    if (!link) { card.remove(); continue; }
+    link.textContent = (card.textContent.match(/1\d\d동/)?.[0] || "") + " 매물 상세보기";
+    card.replaceChildren(link);
+  }
   // Group consecutive notes under each table without splitting prices or links.
   for (const t of article.querySelectorAll("table")) {
     if (t.tHead?.rows[0].cells[0].textContent === "순위") t.classList.add("ranked");
@@ -405,16 +412,6 @@ function organizeGwell(article, report, add) {
     }
     #reportContent .inventory .local{padding:4px 1px;font-size:inherit}
     #reportContent .inventory details>div{max-width:100%;box-sizing:border-box}
-    #reportContent .inventory th:first-child{width:5%}
-    #reportContent .inventory th:nth-child(2){width:22%}
-    #reportContent .inventory th:nth-child(3){width:12%}
-    #reportContent .inventory th:nth-child(4){width:11%}
-    #reportContent .inventory th:nth-child(5){width:10%}
-    #reportContent .inventory th:nth-child(6){width:9%}
-    #reportContent .inventory th:nth-child(7){width:7%}
-    #reportContent .inventory th:nth-child(8){width:11%}
-    #reportContent .inventory th:last-child{width:13%}
-    @container (max-width:820px){
       #reportContent .inventory :is(table,thead,tbody){display:block}
       #reportContent .inventory thead{position:sticky;top:0;z-index:2;background:#e7eff6}
       #reportContent .inventory tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;border-bottom:1px solid #8296ab66}
@@ -431,9 +428,6 @@ function organizeGwell(article, report, add) {
       #reportContent .inventory details>div{margin:auto}
       #reportContent .inventory table tr th[aria-sort]{position:static;width:100%;height:auto;align-self:stretch}
       #reportContent .inventory table th[aria-sort] .price-sort{width:100%;height:auto;min-height:44px;white-space:nowrap;font-size:clamp(12px,3.6cqw,14px);line-height:1.4}
-    }
-    @container (max-width:600px){
-      #reportContent .gwell-report .zone{padding:8px}
       #reportContent .gwell-report table{min-width:0}
       #reportContent .gwell-report .compact,#reportContent .compact tbody{display:block}
       #reportContent .compact thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -444,6 +438,8 @@ function organizeGwell(article, report, add) {
       #reportContent .gwell-report .value-table tbody tr{padding:8px 0}
       #reportContent .gwell-report .value-table tbody tr td{padding:5px 2px!important;white-space:normal!important;text-align:left!important}
       #reportContent .gwell-report .value-table tbody td:first-child{grid-column:1;justify-self:start}
+    @container (max-width:600px){
+      #reportContent .gwell-report .zone{padding:8px}
       #reportContent .gwell-report .gw-box{padding:6px;border:0}
       #reportContent .gw-history .gw-bar button{width:auto;min-width:0;min-height:38px;padding:4px}
       #reportContent .gw-history .gw-dongs{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:4px}
