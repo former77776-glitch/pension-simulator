@@ -740,6 +740,26 @@ function gwellAptginCounts(){
   });
 }
 
+// Bucket backwards from the visible end, keeping the last observed count.
+function gwellListingBars(archive, daily, [begin,end]){
+  const day=86400000, cutoff=Date.parse("2026-12-19");
+  const span=Math.ceil((end-begin)/day);
+  const interval=span<=31?1:span<=92?3:span<=184?5:10;
+  const bars=archive.filter(([t])=>t<cutoff && t>=begin && t<=end)
+    .map(([t,n,month,part])=>[t,n,month+" "+part+" · 부동산지인"]);
+  const buckets=new Map();
+  for(const [date,n] of daily){
+    const t=Date.parse(date);
+    if(t<cutoff || t<begin || t>end)continue;
+    const key=Math.floor((end-t)/(day*interval));
+    buckets.set(key,[t,n,date+" · 네이버"]);
+  }
+  bars.push(...buckets.values());
+  let spacing=buckets.size?interval:10;
+  for(let i=1;i<bars.length;i++)spacing=Math.min(spacing,(bars[i][0]-bars[i-1][0])/day);
+  return {bars,interval,spacing,hasDaily:buckets.size>0};
+}
+
 async function drawGwellHistory(zone, date) {
   const el = (parent,tag,text="",cls="")=>{
     const n=document.createElement(tag);
@@ -826,12 +846,7 @@ async function drawGwellHistory(zone, date) {
       points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
       const allSales=points;
       const inView=t=>t>=domain[0]&&t<=domain[1];
-      // Fixed local archive before the first Naver snapshot. Never fill missing days.
-      const cutoff=Date.parse("2026-12-19");
-      const bars=aptgin.filter(([t])=>t<cutoff && inView(t)).map(([t,n,month,part])=>
-        [t,n,month+" "+part+" · 부동산지인",10]).concat(
-          series[0].filter(([d])=>Date.parse(d)>=cutoff && inView(Date.parse(d)))
-            .map(([d,n])=>[Date.parse(d),n,d+" · 네이버",1]));
+      const {bars,interval,spacing,hasDaily}=gwellListingBars(aptgin,series[0],domain);
       const barColor="#5889bd";
       const controls=el(box,"div","","gw-bar gw-dongs");
       controls.setAttribute("aria-label","실거래 동 선택 (복수 선택 가능)");
@@ -868,7 +883,7 @@ async function drawGwellHistory(zone, date) {
       if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
       const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
       if(trend.length)el(legend,"span","━ 추세　").style.color="#d97706";
-      if(bars.length)el(legend,"span","▥ 매물 수").style.color=barColor;
+      if(bars.length)el(legend,"span","▥ 매물 수"+(hasDaily?(interval===1?" · 일별":" · 네이버 "+interval+"일별 마지막 값"):"")).style.color=barColor;
       if(zoom){
         const reset=el(controls,"button","확대 초기화");
         reset.type="button";
@@ -946,16 +961,16 @@ async function drawGwellHistory(zone, date) {
           for(const ratio of [0,.5,1]){
             shape("text",{...font,x:w-1,"text-anchor":"end",y:bottom-height*ratio+4,fill:barColor},String(peak*ratio));
           }
-          for(const [t,n,caption,days] of bars){
+          const dayWidth=(right-left)*dayMs/(end-begin);
+          const width=Math.min(20,.72*spacing*dayWidth);
+          for(const [t,n,caption] of bars){
             const current=t===latestTime;
-            const dayWidth=(right-left)*dayMs/(end-begin);
-            const width=Math.max(1.3,Math.min(20,.72*days*dayWidth));
             const top=bottom-height*n/peak;
             const px=at(t);
-            const value="매물 "+n+(days===1?"개":"건");
+            const value="매물 "+n+"개";
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
               fill:barColor,"fill-opacity":current ? .6 : .21,
-              stroke:current?barColor:"none","stroke-width":.8,"aria-label":caption+" "+value});
+              stroke:current?barColor:"none","stroke-width":Math.min(.8,width*.15),"aria-label":caption+" "+value});
             drawn.push({px,top,width,caption,value});
           }
         }
