@@ -887,8 +887,7 @@ async function drawGwellHistory(zone, date) {
       if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
       const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
       if(trend.length)el(legend,"span","━ 추세　").style.color="#d97706";
-      if(bars.some(b=>b[3]))el(legend,"span","▥ 부동산지인 월간 매물건수").style.color=barColor;
-      if(bars.some(b=>!b[3]))el(legend,"span","▥ 네이버 월말 매물 수 · 이번 달 "+(zoom?"일별":"최신")).style.color=barColor;
+      if(bars.length)el(legend,"span","▥ 매물건수").style.color=barColor;
       if(zoom){
         const reset=el(controls,"button","확대 초기화");
         reset.type="button";
