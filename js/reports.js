@@ -284,12 +284,12 @@ function renderChatReport(content, report, lines) {
     } else {
       table = null;
       const h = s.match(/^(#{1,3}) (.+)/);
-      if (/^\*\*[①②③]/.test(s)) {
+      if (/^(?:\*\*\s*|#{1,3}\s+)?[①②③]/.test(s)) {
         picks ||= add(article,"div");
         picks.className = "picks";
         pick = add(picks,"section");
         pick.className = "pick";
-        add(pick,"div",s);
+        add(pick,"div",(h ? h[2] : s).replace(/^\*\*\s*/,"").replace(/\*\*$/,""));
 
         continue;
       }
@@ -303,36 +303,53 @@ function renderChatReport(content, report, lines) {
       else add(article,"p",s,"margin:.6em 0;font-size:inherit;color:inherit").dataset.raw = s;
     }
   }
-  // Keep the original cards when a report has incomplete or mismatched picks.
-  for (const group of article.querySelectorAll(".picks")) {
-    let wrap = group.previousElementSibling;
-    while (wrap?.matches("p")) wrap = wrap.previousElementSibling;
-    const top = wrap?.querySelector("table");
-    const cards = [...group.children];
-    const rows = [...(top?.tBodies[0]?.rows || [])];
-    if (!rows.length || rows.length !== cards.length || !wrap.previousElementSibling?.textContent.includes("가성비 매물")) continue;
-    const headers = [...top.tHead.rows[0].cells];
-    if (headers.length !== 5 || headers[0].textContent !== "순위") continue;
+  // The recommendation table keeps its layout even if a report omits detail cards.
+  for (const top of article.querySelectorAll("table")) {
+    const wrap = top.parentElement;
+    let heading = wrap.previousElementSibling;
+    while (heading?.matches("p")) heading = heading.previousElementSibling;
+    if (!heading?.matches("h2,h3") || !/가성비 매물|주목 매물/.test(heading.textContent)) continue;
+    const headers = [...(top.tHead?.rows[0]?.cells || [])];
+    const missingBase = headers.length===4 && /차이|차액/.test(headers[3].textContent);
+    if ((!missingBase && headers.length !== 5) || !/^(?:임장\s*)?순위$/.test(headers[0]?.textContent.trim() || "")) continue;
+    const rows = [...(top.tBodies[0]?.rows || [])];
+    if (!rows.length) continue;
+    let group = wrap.nextElementSibling;
+    while (group?.matches("p")) group = group.nextElementSibling;
+    const cards = group?.matches(".picks") ? [...group.children] : [];
     const building = s => s.match(/1\d\d(?=동|\s|·|$)/)?.[0];
-    const pairs = rows.map(row => {
-      const rank = parseInt(row.cells[0].textContent.replace(/\*/g,""),10);
-      if (!rank || rank > 3) return null;
-      const card = cards.find(c => c.textContent.trim().startsWith("①②③"[rank-1]));
-      const dong = building(row.cells[1]?.textContent || "");
-      return dong && card && building(card.firstChild.textContent) === dong ? card : null;
-    });
-    if (pairs.includes(null) || new Set(pairs).size !== rows.length) continue;
+    const used = new Set();
+    headers[0].textContent = "순위";
     top.className = "value-table";
+    if (missingBase) {
+      const baseHeader = add(top.tHead.rows[0],"th","기준가");
+      headers[3].before(baseHeader);
+      headers.splice(3,0,baseHeader);
+    }
     add(top.tHead.rows[0],"th","상세보기");
-    rows.forEach((row,i) => {
+    for (const row of rows) {
+      const rank = parseInt(row.cells[0].textContent.replace(/\*/g,""),10);
+      const dong = building(row.cells[1]?.textContent || "");
+      const card = cards.find(c => !used.has(c) && rank>=1 && rank<=3 &&
+        c.textContent.trim().startsWith("①②③"[rank-1]) && dong &&
+        building(c.firstChild.textContent) === dong);
+      const link = card?.querySelector("a");
+      if (missingBase) {
+        const diff = row.cells[3];
+        const listing = link && report.listings.map(line=>line.split("|")).find(fields=>fields[0]==="매물" && fields.at(-1)===link.href);
+        diff.before(add(row,"td",listing?.[3] || "—"));
+      }
       [...row.cells].forEach((cell,j) => cell.dataset.label = headers[j].textContent);
-      const card = pairs[i];
-      const link = card.querySelector("a");
-      if (link) link.setAttribute("aria-label",row.cells[1].textContent+" 매물 상세보기");
       const detail = add(row,"td");
-      if (link) { link.textContent="상세보기 ↗"; detail.append(link); }
-    });
-    group.remove();
+      if (link) {
+        link.setAttribute("aria-label",row.cells[1].textContent+" 매물 상세보기");
+        link.textContent = "상세보기 ↗";
+        detail.append(link);
+        used.add(card);
+      } else detail.textContent = "—";
+    }
+    for(const card of used) card.remove();
+    if(group?.matches(".picks") && !group.childElementCount) group.remove();
   }
 
   for (const card of article.querySelectorAll(".picks .pick")) {
