@@ -741,24 +741,26 @@ function gwellAptginCounts(){
   });
 }
 
-// Bucket backwards from the visible end, keeping the last observed count.
-function gwellListingBars(archive, daily, [begin,end]){
-  const day=86400000, cutoff=Date.parse("2026-12-19");
-  const span=Math.ceil((end-begin)/day);
-  const interval=span<=31?1:span<=92?3:span<=184?5:10;
-  const bars=archive.filter(([t])=>t<cutoff && t>=begin && t<=end)
-    .map(([t,n,month,part])=>[t,n,month+" "+part,true]);
-  const buckets=new Map();
+// Select a monthly snapshot before clipping so zoom cannot change past month ends.
+function gwellListingBars(archive, daily, [begin,end], reportDate, zoomed){
+  const current=reportDate.slice(0,7);
+  const snapshots=new Map(), detail=[];
   for(const [date,n] of daily){
-    const t=Date.parse(date);
-    if(t<cutoff || t<begin || t>end)continue;
-    const key=Math.floor((end-t)/(day*interval));
-    buckets.set(key,[t,n,date+" · 네이버"]);
+    if(date<"2026-12-19" || date>reportDate)continue;
+    const month=date.slice(0,7);
+    const row=[Date.parse(date),n,date,false];
+    if(month===current && zoomed)detail.push(row);
+    if(!snapshots.has(month)||row[0]>snapshots.get(month)[0])snapshots.set(month,row);
   }
-  bars.push(...buckets.values());
-  let spacing=buckets.size?interval:30;
-  for(let i=1;i<bars.length;i++)spacing=Math.min(spacing,(bars[i][0]-bars[i-1][0])/day);
-  return {bars,interval,spacing,hasDaily:buckets.size>0};
+  const bars=archive.filter(([,,month])=>!snapshots.has(month))
+    .map(([t,n,month,part])=>[t,n,month+" "+part,true]);
+  for(const [month,row] of snapshots){
+    if(month===current && zoomed){bars.push(...detail);continue;}
+    if(month<current && new Date(row[0]+86400000).getUTCDate()!==1)
+      row[2]=new Date(row[0]).toISOString().slice(0,10)+" · 월말 누락";
+    bars.push(row);
+  }
+  return bars.filter(([t])=>t>=begin && t<=end).sort((a,b)=>a[0]-b[0]);
 }
 
 async function drawGwellHistory(zone, date) {
@@ -805,7 +807,8 @@ async function drawGwellHistory(zone, date) {
       return b;
     });
     const selectedDongs=new Set();
-    const latestListing=gwellSeries(db,date,2)[0].at(-1);
+    const allListings=gwellSeries(db,date,2)[0];
+    const latestListing=allListings.at(-1);
     const latestTime=latestListing?Date.parse(latestListing[0]):null;
     const accent="#087c91";
     if(latestListing){
@@ -847,7 +850,7 @@ async function drawGwellHistory(zone, date) {
       points=points.filter(([d])=>d>=iso(domain[0])&&d<=iso(domain[1]));
       const allSales=points;
       const inView=t=>t>=domain[0]&&t<=domain[1];
-      const {bars,interval,spacing,hasDaily}=gwellListingBars(aptgin,series[0],domain);
+      const bars=gwellListingBars(aptgin,allListings,domain,date,!!zoom);
       const barColor="#5889bd";
       const controls=el(box,"div","","gw-bar gw-dongs");
       controls.setAttribute("aria-label","실거래 동 선택 (복수 선택 가능)");
@@ -885,7 +888,7 @@ async function drawGwellHistory(zone, date) {
       const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
       if(trend.length)el(legend,"span","━ 추세　").style.color="#d97706";
       if(bars.some(b=>b[3]))el(legend,"span","▥ 부동산지인 월간 매물건수").style.color=barColor;
-      if(hasDaily)el(legend,"span","▥ 네이버 매물 수 · "+(interval===1?"일별":interval+"일별 마지막 값")).style.color=barColor;
+      if(bars.some(b=>!b[3]))el(legend,"span","▥ 네이버 월말 매물 수 · 이번 달 "+(zoom?"일별":"최신")).style.color=barColor;
       if(zoom){
         const reset=el(controls,"button","확대 초기화");
         reset.type="button";
@@ -966,11 +969,11 @@ async function drawGwellHistory(zone, date) {
           const dayWidth=(right-left)*dayMs/(end-begin);
           for(const [i,[t,n,caption,monthly]] of bars.entries()){
             const gap=Math.min(t-(bars[i-1]?.[0]??-Infinity),(bars[i+1]?.[0]??Infinity)-t)/dayMs;
-            const width=Math.min(20,.72*(monthly?Math.min(30,gap):spacing)*dayWidth);
+            const width=Math.min(20,.72*Math.min(30,gap)*dayWidth);
             const current=t===latestTime;
             const top=bottom-height*n/peak;
             const px=at(t);
-            const value=monthly?"부동산지인 "+n+"건":"매물 "+n+"개";
+            const value=monthly?"부동산지인 "+n+"건":"네이버 매물 "+n+"개";
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
               fill:barColor,"fill-opacity":current ? .6 : .21,
               stroke:current?barColor:"none","stroke-width":Math.min(.8,width*.15),"aria-label":caption+" "+value});
