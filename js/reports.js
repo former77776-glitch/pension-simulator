@@ -690,8 +690,7 @@ function gwellCurve(rows){
 }
 
 // Aptgin 128.722 / 99.126 m², 688 homes. Captured 2026-12-20.
-// Tooltip gives month + three ordered 10-day counts, not daily inventory.
-// Use the midpoint of each third for positioning only. Null = outside coverage.
+// Sum available 10-day counts per month. Partial months are labelled separately.
 function gwellAptginCounts(){
   const months=[
     ["2023-12",null,null,14],
@@ -733,10 +732,12 @@ function gwellAptginCounts(){
     ["2026-12",39,16,null]
   ];
   return months.flatMap(([month,...counts])=>{
-    const start=Date.parse(month+"-01T00:00:00Z");
-    const next=new Date(start);
-    next.setUTCMonth(next.getUTCMonth()+1);
-    return counts.flatMap((n,j)=>n==null?[]:[[start+(next-start)*(j+.5)/3,n,month,["상순","중순","하순"][j]]]);
+    const observed=counts.filter(Number.isFinite);
+    if(!observed.length)return [];
+    const total=observed.reduce((sum,n)=>sum+n,0);
+    const part=counts[0]==null?"하순":counts[2]==null?"상·중순":"월합계";
+    const day=counts[0]==null?"25":counts[2]==null?"10":"15";
+    return [[Date.parse(month+"-"+day+"T00:00:00Z"),total,month,part]];
   });
 }
 
@@ -746,7 +747,7 @@ function gwellListingBars(archive, daily, [begin,end]){
   const span=Math.ceil((end-begin)/day);
   const interval=span<=31?1:span<=92?3:span<=184?5:10;
   const bars=archive.filter(([t])=>t<cutoff && t>=begin && t<=end)
-    .map(([t,n,month,part])=>[t,n,month+" "+part+" · 부동산지인"]);
+    .map(([t,n,month,part])=>[t,n,month+" "+part,true]);
   const buckets=new Map();
   for(const [date,n] of daily){
     const t=Date.parse(date);
@@ -755,7 +756,7 @@ function gwellListingBars(archive, daily, [begin,end]){
     buckets.set(key,[t,n,date+" · 네이버"]);
   }
   bars.push(...buckets.values());
-  let spacing=buckets.size?interval:10;
+  let spacing=buckets.size?interval:30;
   for(let i=1;i<bars.length;i++)spacing=Math.min(spacing,(bars[i][0]-bars[i-1][0])/day);
   return {bars,interval,spacing,hasDaily:buckets.size>0};
 }
@@ -883,7 +884,8 @@ async function drawGwellHistory(zone, date) {
       if(selectedDongs.size)points=allSales.filter(p=>selectedDongs.has(p[3]));
       const trend=curveFor(selectedDongs).filter(([t])=>inView(t));
       if(trend.length)el(legend,"span","━ 추세　").style.color="#d97706";
-      if(bars.length)el(legend,"span","▥ 매물 수"+(hasDaily?(interval===1?" · 일별":" · 네이버 "+interval+"일별 마지막 값"):"")).style.color=barColor;
+      if(bars.some(b=>b[3]))el(legend,"span","▥ 부동산지인 월간 매물건수").style.color=barColor;
+      if(hasDaily)el(legend,"span","▥ 네이버 매물 수 · "+(interval===1?"일별":interval+"일별 마지막 값")).style.color=barColor;
       if(zoom){
         const reset=el(controls,"button","확대 초기화");
         reset.type="button";
@@ -899,7 +901,7 @@ async function drawGwellHistory(zone, date) {
       const note=iso(domain[0])+" ~ "+iso(domain[1])+" · 실거래 "+points.length+"건";
       const axis=el(box,"div","","gw-axis");
       el(axis,"span","실거래가 (억 원)");
-      if(bars.length)el(axis,"span","매물 수 (개)").style.color=barColor;
+      if(bars.length)el(axis,"span","매물 (건/개)").style.color=barColor;
       const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
       box.append(svg);
       const output=el(box,"output");
@@ -962,12 +964,13 @@ async function drawGwellHistory(zone, date) {
             shape("text",{...font,x:w-1,"text-anchor":"end",y:bottom-height*ratio+4,fill:barColor},String(peak*ratio));
           }
           const dayWidth=(right-left)*dayMs/(end-begin);
-          const width=Math.min(20,.72*spacing*dayWidth);
-          for(const [t,n,caption] of bars){
+          for(const [i,[t,n,caption,monthly]] of bars.entries()){
+            const gap=Math.min(t-(bars[i-1]?.[0]??-Infinity),(bars[i+1]?.[0]??Infinity)-t)/dayMs;
+            const width=Math.min(20,.72*(monthly?Math.min(30,gap):spacing)*dayWidth);
             const current=t===latestTime;
             const top=bottom-height*n/peak;
             const px=at(t);
-            const value="매물 "+n+"개";
+            const value=monthly?"부동산지인 "+n+"건":"매물 "+n+"개";
             shape("rect",{x:px-width/2,y:top,width,height:bottom-top,rx:Math.min(2,width/2),
               fill:barColor,"fill-opacity":current ? .6 : .21,
               stroke:current?barColor:"none","stroke-width":Math.min(.8,width*.15),"aria-label":caption+" "+value});
