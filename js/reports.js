@@ -953,7 +953,7 @@ async function drawGwellHistory(zone, date) {
         const range=[...values,...trend.map(p=>p[1])];
         if(!range.length)range.push(0);
         const min=Math.min(...range), max=Math.max(...range);
-        const step=Math.max(.05,Math.ceil((max-min)*5)/20);
+        const step=1;
         const lo=Math.max(0,Math.floor(min/step)*step-(min===max?step:0));
         const ticks=Math.max(2,Math.ceil((max-lo)/step-1e-8));
 
@@ -966,7 +966,7 @@ async function drawGwellHistory(zone, date) {
         for(let n=0;n<=ticks;n++){
           const v=lo+n*step;
           shape("line",{x1:left,x2:right,y1:y(v),y2:y(v),stroke:"currentColor",opacity:.13});
-          if(values.length||trend.length)shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},v.toFixed(2));
+          if(values.length||trend.length)shape("text",{...font,x:left-7,y:y(v)+4,"text-anchor":"end"},String(v));
         }
         {
           const count=Math.max(1,Math.min(Math.floor((right-left)/84),Math.round((end-begin)/dayMs)));
@@ -977,10 +977,14 @@ async function drawGwellHistory(zone, date) {
         }
         const drawn=[];
         if(bars.length){
-          const peak=Math.max(10,Math.ceil(Math.max(...bars.map(p=>p[1]))/10)*10);
+          const maxCount=Math.max(...bars.map(p=>p[1]));
+          const countStep=maxCount<=60?10:20;
+          const peak=Math.max(countStep,Math.ceil(maxCount/countStep)*countStep);
           const height=bottom-14;
-          for(const ratio of [0,.5,1]){
-            shape("text",{...font,x:w-1,"text-anchor":"end",y:bottom-height*ratio+4,fill:barColor},String(peak*ratio));
+          for(let count=0;count<=peak;count+=countStep){
+            const tickY=bottom-height*count/peak;
+            shape("line",{x1:right,x2:right+4,y1:tickY,y2:tickY,stroke:barColor,opacity:.55});
+            shape("text",{...font,x:w-1,"text-anchor":"end",y:tickY+4,fill:barColor},String(count));
           }
           const dayWidth=(right-left)*dayMs/(end-begin);
           for(const [i,[t,n,caption,monthly]] of bars.entries()){
