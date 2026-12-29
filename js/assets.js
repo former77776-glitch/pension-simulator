@@ -34,7 +34,12 @@
       return /^(K55101EA4772|K55303DV8031)$/i.test(String(symbol || "").trim());
     }
 
+    function hasManualFundAmount(holding) {
+      return isIrpFund(holding.symbol) && Number.isFinite(holding.manualAmount) && holding.manualAmount >= 0;
+    }
+
     function holdingValue(holding) {
+      if (hasManualFundAmount(holding)) return holding.manualAmount;
       return toNumber(holding.shares) * toNumber(holding.price) / (isIrpFund(holding.symbol) ? 1000 : 1);
     }
 
@@ -637,8 +642,10 @@
             <button type="button" data-delete="${index}">삭제</button>
           </div>
           <div class="holding-inputs">
+            ${isIrpFund(h.symbol) ? `<label>평가금액 직접 입력 (원)<input class="num holding-edit" data-index="${index}" data-field="manualAmount" placeholder="비우면 좌수로 계산" value="${hasManualFundAmount(h) ? h.manualAmount : ""}"></label>` : ""}
+            ${hasManualFundAmount(h) ? "" : `
             <label>${isIrpFund(h.symbol) ? "보유 좌수" : "수량"} <input class="num holding-edit" data-index="${index}" data-field="shares" value="${escapeHtml(h.shares)}"></label>
-            <label>${isIrpFund(h.symbol) ? "기준가 (원/1,000좌)" : "현재가"} <input class="num holding-edit" data-index="${index}" data-field="price" value="${escapeHtml(h.price)}"></label>
+            <label>${isIrpFund(h.symbol) ? "기준가 (원/1,000좌)" : "현재가"} <input class="num holding-edit" data-index="${index}" data-field="price" value="${escapeHtml(h.price)}"></label>`}
           </div>
         </div>
       `).join("");
@@ -658,7 +665,17 @@
       const input = event.target;
       const data = selectedInvestmentData();
       if (!data || !Array.isArray(data.holdings)) return;
-      data.holdings[Number(input.dataset.index)][input.dataset.field] = toNumber(input.value);
+      const holding = data.holdings[Number(input.dataset.index)];
+      if (input.dataset.field === "manualAmount") {
+        const raw = input.value.trim().replaceAll(",", "");
+        if (!raw) delete holding.manualAmount;
+        else if (/^\d+$/.test(raw) && Number.isSafeInteger(Number(raw))) holding.manualAmount = Number(raw);
+        else {
+          input.value = holding.manualAmount ?? "";
+          alert("평가금액을 원 단위 숫자로 입력해 주세요.");
+          return;
+        }
+      } else holding[input.dataset.field] = toNumber(input.value);
       data.locked = true;
       data.updatedAt = new Date().toISOString().slice(0, 10);
       syncInvestmentValue(selectedInvestment.rowId, selectedInvestment.period);
@@ -850,6 +867,7 @@
       if (data.type === "stock") {
         const holdings = Array.isArray(data.holdings) ? data.holdings : [];
         for (const holding of holdings) {
+          if (hasManualFundAmount(holding)) continue;
           if (!holding.symbol) {
             errors.push(`${holding.name || "이름 없는 종목"} 심볼 없음`);
             continue;

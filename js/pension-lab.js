@@ -125,7 +125,7 @@ function renderLabDashboard() {
   }
   for (const button of filter.children) button.setAttribute("aria-pressed", String(button.dataset.labCategory === labFilterCategory));
   const query = labField("labSearch").value.trim().toLowerCase();
-  const visible = rows.filter(row => (!labFilterCategory || labFilterCategory === row.category) &&
+  const visible = rows.filter(row => toNumber(row.amount) !== 0 && (!labFilterCategory || labFilterCategory === row.category) &&
     [row.name, ...row.holdings.flatMap(holding => [holding.symbol, labHoldingName(holding)])].some(name => String(name || "").toLowerCase().includes(query)));
   const sort = labField("labSort").value;
   if (sort === "value") visible.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
@@ -158,11 +158,11 @@ function labTable(rows, edit, total, categories) {
     const group = `<tr class="lab-group-heading"><th scope="rowgroup" colspan="3"><i aria-hidden="true"></i>${escLab(category)} <small>${assets.length}개</small></th>${valuation(subtotal)}${edit ? "<td></td>" : ""}</tr>`;
     return `<tbody class="lab-asset-group">${group}${assets.map(row => {
     const holdings = [
-      ...row.holdings.map(item => ({ ...item, name: labHoldingName(item), quantity: item.shares, unit: isIrpFund(item.symbol) ? "좌" : "주" })),
+      ...row.holdings.filter(item => holdingValue(item) !== 0).map(item => ({ ...item, name: labHoldingName(item), quantity: item.shares, unit: isIrpFund(item.symbol) ? "좌" : "주" })),
       ...goldItems(row.investment).filter(item => /금|gold/i.test(item.kind || "금")).map(item =>
-        ({ name: item.kind || "금", unit: "g", ...item }))
+        ({ name: item.kind || "금", unit: "g", ...item })).filter(item => toNumber(item.quantity) * toNumber(item.price) !== 0)
     ];
-    const quote = item => labQuoteLine(item.quantity, item.unit, item.price, item.updatedAt, edit);
+    const quote = item => hasManualFundAmount(item) ? "직접 입력" : labQuoteLine(item.quantity, item.unit, item.price, item.updatedAt, edit);
     const inline = holdings.length === 1 && (holdings[0].unit === "g" || holdings[0].name === row.name);
     return `<tr class="lab-asset-row">
       <td class="lab-asset-name"><strong>${escLab(row.name)}</strong></td>
@@ -187,6 +187,14 @@ function labDialog(markup) {
 
 function setLabHoldingUnits(fields, symbol) {
   const fund = isIrpFund(symbol);
+  const manual = fields.querySelector('[data-stock="manualAmount"]');
+  if (!fund) manual.value = "";
+  manual.parentElement.hidden = !fund;
+  manual.disabled = !fund;
+  for (const input of fields.querySelectorAll('[data-stock="shares"],[data-stock="price"]')) {
+    input.disabled = fund && manual.value !== "";
+    input.parentElement.hidden = input.disabled;
+  }
   fields.querySelector("[data-shares-label]").textContent = fund ? "보유 좌수" : "수량";
   fields.querySelector("[data-price-label]").textContent = fund ? "기준가 (원/1,000좌)" : "단가 (원)";
 }
@@ -216,7 +224,7 @@ function bindLabHoldingSearch(fields, onQuote) {
         name.setCustomValidity("");
         results.replaceChildren();
         status.textContent = "단가 조회 중…";
-        shares.focus();
+        (isIrpFund(candidate.symbol) ? fields.querySelector('[data-stock="manualAmount"]') : shares).focus();
         try {
           const quote = await withPriceDeadline(signal => fetchYahooClose(candidate.symbol, signal));
           if (selection !== revision || !fields.isConnected) return;
@@ -226,7 +234,7 @@ function bindLabHoldingSearch(fields, onQuote) {
           }
           status.textContent = "";
         } catch (_error) {
-          if (selection === revision && fields.isConnected) status.textContent = "단가를 직접 입력해 주세요.";
+          if (selection === revision && fields.isConnected) status.textContent = isIrpFund(candidate.symbol) ? "" : "단가를 직접 입력해 주세요.";
         }
       };
       return button;
@@ -342,11 +350,16 @@ function editLabAsset(id) {
          <input data-stock="symbol" type="hidden"><small aria-live="polite"></small><div class="lab-stock-results"></div></div>`}
       <label><span data-shares-label>수량</span><input data-stock="shares" type="number" min="0" step="any" required value="${holding ? toNumber(holding.shares) : ""}"></label>
       <label><span data-price-label>단가 (원)</span><input data-stock="price" type="number" min="0" step="any" required value="${holding ? toNumber(holding.price) : ""}"></label>
+      <label hidden>평가금액 직접 입력 (원)<input data-stock="manualAmount" type="number" min="0" step="1" placeholder="비우면 좌수로 계산" value="${holding && hasManualFundAmount(holding) ? holding.manualAmount : ""}"></label>
       <button type="button" data-remove-holding>종목 삭제</button>`;
     holdingOriginals.set(fields, holding);
     stockFields.append(fields);
     if (!holding) bindLabHoldingSearch(fields, quote => holdingQuotes.set(fields, quote));
-    else setLabHoldingUnits(fields, holding.symbol);
+    const symbolInput = fields.querySelector('[data-stock="symbol"]');
+    const updateUnits = () => setLabHoldingUnits(fields, symbolInput.value);
+    fields.querySelector('[data-stock="manualAmount"]').oninput = updateUnits;
+    symbolInput.oninput = updateUnits;
+    updateUnits();
     fields.querySelector("[data-remove-holding]").onclick = () => {
       fields.remove();
       if (!stockFields.childElementCount && originalHoldings.length) form.elements.amount.value = 0;
@@ -384,8 +397,11 @@ function editLabAsset(id) {
       const price = Number(value("price"));
       const quote = holdingQuotes.get(fields) || original;
       const sameQuote = quote && symbol === quote.symbol && price === toNumber(quote.price);
-      return { ...original, name: value("name"), symbol, price, shares: Number(value("shares")),
+      const item = { ...original, name: value("name"), symbol, price, shares: Number(value("shares")),
         updatedAt: sameQuote ? quote.updatedAt || quote.date : "", source: sameQuote ? quote.source : "manual" };
+      if (isIrpFund(symbol) && value("manualAmount") !== "") item.manualAmount = Number(value("manualAmount"));
+      else delete item.manualAmount;
+      return item;
     });
     if (holdings.some(holding => !holding.name || !holding.symbol)) {
       form.querySelector("[role=status]").textContent = "종목명 검색 결과에서 추가할 종목을 선택해 주세요.";
@@ -472,6 +488,7 @@ async function finalizeLabHistory(requestedPeriod) {
       if (!row.stock) continue;
       if (row.amount && !row.holdings.length) throw new Error(`${row.name}의 당시 보유 수량 기록이 없습니다.`);
       for (const item of row.holdings) {
+        if (hasManualFundAmount(item)) continue;
         if (!item.symbol || !Number.isFinite(Number(item.shares)) || Number(item.shares) < 0) throw new Error(`${row.name}의 종목 또는 수량을 확인해 주세요.`);
         const quote = await fetchPriceApi(`/api/close?symbol=${encodeURIComponent(item.symbol)}&month=${period}`);
         if (!(quote.price > 0) || !quote.date?.startsWith(period + "-")) throw new Error(`${item.symbol}의 월말 종가를 확인할 수 없습니다.`);
